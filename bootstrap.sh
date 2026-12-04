@@ -136,7 +136,8 @@ showFeatures() {
 
 excludes() {
 	echo --exclude=.git/ --exclude=.gitignore --exclude=.DS_Store \
-		--exclude=bootstrap.sh --exclude=README.md
+		--exclude=bootstrap.sh --exclude=README.md --exclude=tests/ \
+		--exclude=.gitea/
 	isOn gpg || echo --exclude=.gnupg/
 }
 

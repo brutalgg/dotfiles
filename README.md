@@ -129,3 +129,19 @@ alias vpn="sudo wg-quick up wg0"
 `.gitconfig` includes `~/.gitconfig-user` for repos under `~/code/`.
 `.gitconfig-work` is a template — fill in the placeholders and enable the
 commented `includeIf` block in `.gitconfig` on work machines.
+
+# Testing
+`tests/checks.sh` installs the dotfiles for a fresh user in a disposable
+Linux container and checks bootstrap, both shells, the aliases and every
+feature. Run it locally on Debian, Fedora and Arch (Apple `container` or
+docker):
+
+```bash
+tests/container.sh                      # or: tests/container.sh fedora:latest
+```
+
+CI (`.gitea/workflows/test.yaml`) runs the same suite on every push to
+`main` and on pull requests, except while the PR title starts with `WIP:`.
+Removing the prefix starts a run. If the Gitea instance's TLS certificate
+isn't from a publicly trusted CA, put the CA's PEM in the repo Actions
+variable `GITEA_CA_CERT` so the bare distro containers can fetch the repo.

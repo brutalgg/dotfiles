@@ -1,0 +1,61 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # "edited" lets removing a "WIP:" title prefix start a run
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  linux:
+    # Pushes to main always run. PRs are skipped while their title starts with
+    # "WIP:" (case-insensitive), and edits that don't touch the title are ignored.
+    if: >-
+      github.event_name == 'push' || (
+        !startsWith(github.event.pull_request.title, 'WIP:') &&
+        (github.event.action != 'edited' || github.event.changes.title != null ||
+          github.event.changes.body == null)
+      )
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:stable-slim", "fedora:latest", "archlinux:latest"]
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    # The tests need a bare distro image, which has no Node, so
+    # actions/checkout can't be used; the repo is fetched with git instead.
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Check out
+        shell: sh
+        env:
+          # Optional repo Actions variable: PEM of the CA that signed this Gitea's
+          # TLS certificate, for instances not using a publicly trusted CA.
+          CA_CERT: ${{ vars.GITEA_CA_CERT }}
+          TOKEN: ${{ github.token }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          set -e
+          if command -v apt-get > /dev/null; then
+            apt-get update -qq && apt-get install -y -qq git ca-certificates > /dev/null
+          elif command -v dnf > /dev/null; then
+            dnf install -y -q git-core ca-certificates > /dev/null
+          elif command -v pacman > /dev/null; then
+            pacman -Sy --disable-sandbox --noconfirm --needed -q git ca-certificates > /dev/null
+          fi
+          set -- -c "http.extraHeader=Authorization: token $TOKEN"
+          if [ -n "$CA_CERT" ]; then
+            printf '%s\n' "$CA_CERT" > /tmp/gitea-ca.pem
+            set -- "$@" -c http.sslCAInfo=/tmp/gitea-ca.pem
+          fi
+          git init -q .
+          git "$@" fetch -q --depth 1 "$REPO_URL" "$REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
+
+      - name: Run tests
+        shell: sh
+        run: sh tests/ci.sh
