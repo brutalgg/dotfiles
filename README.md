@@ -183,6 +183,11 @@ docker):
 tests/container.sh                      # or: tests/container.sh fedora:latest
 ```
 
+On a Mac, `tests/macos.sh` runs the macOS equivalents (system bash 3.2, zsh,
+openrsync, BSD `ls`/`du`, `ifconfig`, pinentry-mac wiring) in a throwaway
+`$HOME`, never touching your own. The gpg-agent checks are skipped when GnuPG
+isn't installed, and `ifactive` when `pcregrep` isn't.
+
 CI (`.gitea/workflows/test.yaml`) runs the same suite on every push to
 `main` and on pull requests, except while the PR title starts with `WIP:`.
 Removing the prefix starts a run. Jobs run on the runner labelled `default`,
