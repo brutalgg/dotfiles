@@ -64,12 +64,29 @@ needs are off by default. `bootstrap.sh` records your choices in
 ```bash
 DOTFILES_GPG=1   # sync ~/.gnupg, start gpg-agent, use it as the SSH agent
 DOTFILES_SOPS=1  # sops-enc / sops-dec helpers (key: $SOPS_AGE_KEY_FILE)
+DOTFILES_AGENTS=1  # *-clean commands for coding-agent data (below)
 ```
 
 With `DOTFILES_GPG=1` on macOS, `bootstrap.sh` points gpg-agent at
 `pinentry-mac` if it is installed; on Linux the system default pinentry is
 used. To change features, re-run `bootstrap.sh` rather than editing
 `~/.features` by hand: it also decides whether `~/.gnupg` is synced.
+
+### Coding-agent cleanup (`DOTFILES_AGENTS=1`)
+Each command lists what it will delete, with sizes, and asks first (`-y`
+skips the question). Config, auth, skills and plugins are kept.
+
+| Command | Deletes |
+| --- | --- |
+| `claude-clean` | `~/.claude/` `projects/` (sessions and memories), `sessions/`, `history.jsonl`, `file-history/`, `shell-snapshots/`, `session-env/`, `todos/`, `plans/`, `paste-cache/`, `debug/` |
+| `codex-clean` | `~/.codex/` `sessions/`, `archived_sessions/`, `history.jsonl`, `session_index.jsonl`, `shell_snapshots/`, `log/`, `logs_*.sqlite`, `memories_*.sqlite` |
+| `opencode-clean` | `~/.local/share/opencode/` `opencode.db`, `storage/`, `log/`, `snapshot/`; `~/.local/state/opencode/prompt-history*` |
+| `pi-clean` | `~/.pi/agent/sessions/` |
+| `agents-clean` | all of the above, asking for each agent |
+
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME`/`XDG_STATE_HOME`,
+`PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` are honored. Quit
+the agent before cleaning it.
 
 ## `~/.extra` — everything else
 Sourced *last* by both bash and zsh. Use it for aliases, exports, and

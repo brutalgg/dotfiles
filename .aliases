@@ -75,6 +75,80 @@ if [ "${DOTFILES_SOPS:-0}" = 1 ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Coding agents: delete local sessions, history, memories and logs
+# ---------------------------------------------------------------------------
+# Opt in with DOTFILES_AGENTS=1 in ~/.features. Config, auth, skills and
+# plugins are kept. Each command lists what it will delete and asks first;
+# pass -y to skip the question.
+if [ "${DOTFILES_AGENTS:-0}" = 1 ]; then
+	# _agent_clean NAME [-y] PATH... (PATH's last component may be a glob)
+	_agent_clean() {
+		local name=$1 yes=0 p found=""
+		shift
+		[ "$1" = "-y" ] && { yes=1; shift; }
+		for p in "$@"; do
+			[ -d "${p%/*}" ] || continue
+			found+=$(find "${p%/*}" -mindepth 1 -maxdepth 1 -name "${p##*/}")$'\n'
+		done
+		found=$(printf '%s' "$found" | grep -v '^$' | sort -u)
+		if [ -z "$found" ]; then
+			echo "$name: nothing to clean"
+			return 0
+		fi
+		echo "$name: will delete"
+		printf '%s\n' "$found" | while IFS= read -r p; do
+			du -sh -- "$p" 2> /dev/null
+		done
+		if [ "$yes" -eq 0 ]; then
+			printf 'Continue? [y/N] '
+			read -r reply
+			case "$reply" in [Yy]*) ;; *) echo "skipped"; return 1 ;; esac
+		fi
+		printf '%s\n' "$found" | while IFS= read -r p; do
+			rm -rf -- "$p"
+		done
+		echo "$name: cleaned"
+	}
+
+	# Keeps settings, CLAUDE.md, skills, plugins and ~/.claude.json (auth)
+	claude-clean() {
+		local d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+		_agent_clean claude "$@" "$d/projects" "$d/sessions" "$d/history.jsonl" \
+			"$d/file-history" "$d/shell-snapshots" "$d/session-env" "$d/todos" \
+			"$d/plans" "$d/paste-cache" "$d/debug"
+	}
+
+	# Keeps config.toml, auth.json, rules, skills and plugins
+	codex-clean() {
+		local d="${CODEX_HOME:-$HOME/.codex}"
+		_agent_clean codex "$@" "$d/sessions" "$d/archived_sessions" \
+			"$d/history.jsonl" "$d/session_index.jsonl" "$d/shell_snapshots" \
+			"$d/log" "$d/logs_*.sqlite*" "$d/memories_*.sqlite*"
+	}
+
+	# Keeps ~/.config/opencode and auth.json
+	opencode-clean() {
+		local d="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
+		local s="${XDG_STATE_HOME:-$HOME/.local/state}/opencode"
+		_agent_clean opencode "$@" "$d/opencode.db*" "$d/storage" "$d/log" \
+			"$d/snapshot" "$s/prompt-history*"
+	}
+
+	# Keeps auth.json, settings and AGENTS.md
+	pi-clean() {
+		_agent_clean pi "$@" \
+			"${PI_CODING_AGENT_SESSION_DIR:-${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions}"
+	}
+
+	agents-clean() {
+		claude-clean "$@"
+		codex-clean "$@"
+		opencode-clean "$@"
+		pi-clean "$@"
+	}
+fi
+
+# ---------------------------------------------------------------------------
 # macOS only
 # ---------------------------------------------------------------------------
 if [ "$(uname)" = "Darwin" ]; then

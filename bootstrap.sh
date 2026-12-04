@@ -7,6 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 features=(
 	"gpg:GnuPG config, gpg-agent, and gpg-agent as the SSH agent"
 	"sops:sops-enc / sops-dec helpers for sops + age"
+	"agents:commands to clean coding-agent sessions, history and memories"
 )
 
 usage() {
