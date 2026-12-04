@@ -25,9 +25,9 @@ check "unknown feature rejected"   bash -c "! asuser 'dotfiles/bootstrap.sh -f -
 check "dry run changes nothing"    bash -c "asuser 'dotfiles/bootstrap.sh -n --all' | grep -q 'Enabled features: gpg sops agents' && [ ! -e $H/.features ] && [ ! -e $H/.aliases ]"
 check "--force --none installs"    bash -c "asuser 'dotfiles/bootstrap.sh -f --none' >/tmp/b1 2>&1 && [ -f $H/.aliases ] && [ -f $H/.zshrc ]"
 check "--none: no ~/.gnupg"        test ! -e $H/.gnupg
-check "--none: features all 0"     bash -c "! grep -q '=1' $H/.features"
+check "--none: features all 0"     bash -c "! grep -qE '^DOTFILES_(GPG|SOPS|AGENTS)=1' $H/.features"
 check "repo-only files not copied" bash -c "[ ! -e $H/tests ] && [ ! -e $H/.gitea ] && [ ! -e $H/README.md ] && [ ! -e $H/bootstrap.sh ]"
-check "pure prompt cloned"         test -d $H/.zsh/pure/.git
+check "pure prompt cloned"         bash -c "test -e $H/.zsh/pure/prompt_pure_setup || { ls -la $H/.zsh/pure; cat /tmp/b1; false; }"
 
 # --- shell startup with no features: must be silent ---
 check "bash: stdout clean (ssh)"  bash -c "[ -z \"\$(asuser 'bash -ic true' 2>/dev/null)\" ]"
@@ -68,6 +68,22 @@ for sh in bash zsh; do
   check "$sh: sops fns (on)"       bash -c "asuser '$sh -ic \"type sops-enc && type sops-dec\"' >/dev/null 2>&1"
   check "$sh: gpg off -> no agent" bash -c "! asuser '$sh -ic \"echo \\\$SSH_AUTH_SOCK\"' 2>/dev/null | grep -q gpg-agent"
 done
+
+# --- git identities (defaults.conf: personal under ~/code/, work off) ---
+gitemail() { asuser "mkdir -p $1 && git -C $1 init -q && git -C $1 config user.$2"; }; export -f gitemail
+asuser 'dotfiles/bootstrap.sh -f --none' >/dev/null 2>&1
+check "git: personal under ~/code"   bash -c "[ \"\$(gitemail code/p email)\" = brutal@ghostmail.xyz ] && [ \"\$(gitemail code/p signingkey)\" = 0x22ECF0F1E8AC67B7 ]"
+check "git: no identity elsewhere"   bash -c "[ -z \"\$(gitemail elsewhere email)\" ]"
+printf 'GIT_WORK_NAME="Jane Doe"\nGIT_WORK_EMAIL=jane@corp.example\n' > /tmp/work.conf; chmod 644 /tmp/work.conf
+check "git: work flag needs data"    bash -c "! asuser 'dotfiles/bootstrap.sh -n --git-work ~/w' >/dev/null 2>&1"
+check "git: missing defaults file"   bash -c "! asuser 'dotfiles/bootstrap.sh -n --defaults nope.conf' >/dev/null 2>&1"
+check "git: --git-work + --defaults" bash -c "asuser 'dotfiles/bootstrap.sh -f --git-work \"~/code/work\" --defaults /tmp/work.conf' >/dev/null 2>&1"
+check "git: nested work wins"        bash -c "[ \"\$(gitemail code/work/w email)\" = jane@corp.example ] && [ \"\$(gitemail code/work/w name)\" = 'Jane Doe' ]"
+check "git: work doesn't inherit key" bash -c "[ \"\$(gitemail code/work/w signingkey)\" = jane@corp.example ]"
+check "git: personal unchanged"      bash -c "[ \"\$(gitemail code/p email)\" = brutal@ghostmail.xyz ]"
+check "git: --force keeps both"      bash -c "asuser 'dotfiles/bootstrap.sh -f' >/dev/null 2>&1 && [ \"\$(gitemail code/work/w email)\" = jane@corp.example ] && [ \"\$(gitemail code/p email)\" = brutal@ghostmail.xyz ]"
+check "git: --no-git-personal"       bash -c "asuser 'dotfiles/bootstrap.sh -f --no-git-personal' >/dev/null 2>&1 && [ -z \"\$(gitemail code/p email)\" ] && [ \"\$(gitemail code/work/w email)\" = jane@corp.example ]"
+check "git: interactive answers"     bash -c "printf 'ynnn' > /tmp/in; printf 'y~/src/\\nMe Two\\nme2@example.org\\n-\\nn' >> /tmp/in; su - tester -c 'dotfiles/bootstrap.sh' < /tmp/in >/dev/null 2>&1 && [ \"\$(gitemail src/r email)\" = me2@example.org ] && [ -z \"\$(gitemail code/work/w2 email)\" ]"
 
 # --- agent cleanup ---
 asuser 'dotfiles/bootstrap.sh -f --with agents' >/dev/null 2>&1

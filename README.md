@@ -37,8 +37,10 @@ git clone https://github.com/brutalgg/dotfiles.git && cd dotfiles
 ./bootstrap.sh
 ```
 
-The script asks before overwriting anything, then asks Y/N (default N) about
-each optional feature (see [`~/.features`](#features--opt-in-features)).
+The script asks before overwriting anything, then asks Y/N about each
+optional feature (see [`~/.features`](#features--opt-in-features)) and each
+[git identity](#git-identities). Each question defaults to the machine's
+current setting, else to [`defaults.conf`](#defaultsconf--default-answers).
 Run `./bootstrap.sh --help` for all options; the common ones:
 
 | Flag | Effect |
@@ -47,12 +49,36 @@ Run `./bootstrap.sh --help` for all options; the common ones:
 | `-n`, `--dry-run` | Preview which files would be overwritten; change nothing |
 | `-w`, `--with gpg,sops` | Enable exactly these features (`gpg`, `sops`, `agents`), without asking |
 | `--all` / `--none` | Enable / disable every feature, without asking |
+| `--git-personal DIR`, `--git-work DIR` | Use that identity for repos under `DIR`, without asking |
+| `--no-git-personal`, `--no-git-work` | Don't set up that identity |
+| `--defaults FILE` | Default answers, layered over `defaults.conf` |
 
 Unattended install with GnuPG only:
 
 ```bash
 ./bootstrap.sh --force --with gpg
 ```
+
+Unattended work-machine install, with the work identity's details in a file
+kept outside the repo:
+
+```bash
+cat > ~/work.conf <<'EOF'
+GIT_WORK_NAME="Jane Doe"
+GIT_WORK_EMAIL="jane@corp.example"
+GIT_WORK_SIGNINGKEY="0xDEADBEEF"
+EOF
+./bootstrap.sh --force --git-work ~/code/work --defaults ~/work.conf
+```
+
+## `defaults.conf` — default answers
+`defaults.conf` holds the default answer for every question bootstrap asks:
+which features are on, and each git identity's directory, name, email and
+signing key. It ships with this repo's owner's values (personal identity
+under `~/code/`, work identity off). Edit it in a fork, or keep overrides in
+another file and pass `--defaults FILE`; that file only needs the lines it
+changes. Settings already on a machine (`~/.features`, `~/.gitconfig-*`)
+take precedence, so a re-run keeps them.
 
 ## Upgrading from a version without `~/.features`
 GnuPG used to be set up on every machine; it is now off unless you opt in.
@@ -66,6 +92,10 @@ agent:
 
 Turning a feature off stops it from loading and stops syncing its files; it
 does not delete files already in `$HOME` (such as `~/.gnupg`).
+
+The identity in an old `~/.gitconfig-user` becomes the personal identity's
+default answers. Afterwards that file and any old `~/.gitconfig-work`
+template are no longer used and can be deleted.
 
 # Machine-specific customization
 `bootstrap.sh` **copies** files into `$HOME`, so local edits to tracked files
@@ -125,10 +155,23 @@ export SOPS_AGE_KEY_FILE="$HOME/keys/age.txt"
 alias vpn="sudo wg-quick up wg0"
 ```
 
-## Git identity
-`.gitconfig` includes `~/.gitconfig-user` for repos under `~/code/`.
-`.gitconfig-work` is a template — fill in the placeholders and enable the
-commented `includeIf` block in `.gitconfig` on work machines.
+## Git identities
+`.gitconfig` holds only shared settings and includes `~/.gitconfig-identities`,
+which bootstrap writes. Bootstrap sets up a personal identity, a work
+identity, both or neither, each applied with `includeIf` to repos under a
+directory you choose:
+
+| File | Contents |
+| --- | --- |
+| `~/.gitconfig-identities` | one `includeIf "gitdir/i:<dir>/"` block per identity |
+| `~/.gitconfig-personal`, `~/.gitconfig-work` | `user.name`, `user.email`, `user.signingkey` |
+
+The work identity wins when its directory is inside the personal one (for
+example `~/code/work/` inside `~/code/`). An identity without a signing key
+gets its email as `user.signingkey`, which GnuPG uses to pick the key, so
+work commits never inherit the personal key. Re-run bootstrap to change an
+identity. Hand edits to `~/.gitconfig-personal` or `~/.gitconfig-work` are
+kept, because bootstrap reads them back as the defaults.
 
 # Testing
 `tests/checks.sh` installs the dotfiles for a fresh user in a disposable

@@ -25,7 +25,6 @@
 [gpg]
   program = gpg
 
-[includeIf "gitdir/i:~/code/"]
-  path = .gitconfig-user
-# [includeIf "gitdir/i:~/code/work/"]
-#   path = .gitconfig-work
+# Per-directory identities (includeIf blocks), written by bootstrap.sh
+[include]
+  path = ~/.gitconfig-identities
