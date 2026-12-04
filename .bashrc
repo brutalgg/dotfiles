@@ -1,7 +1,7 @@
 # If ~/.path exists, source it first so PATH is set before any feature testing
 [ -r ~/.path ] && source ~/.path
 
-# Opt-in feature flags (DOTFILES_GPG, DOTFILES_SOPS); see README
+# Opt-in feature flags written by bootstrap.sh; see README
 [ -r ~/.features ] && source ~/.features
 
 if [ -d ~/.bash/functions ]; then

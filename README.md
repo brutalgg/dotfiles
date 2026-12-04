@@ -5,8 +5,12 @@ This dotfile repository contains configuration for the following tools:
 - ZSH (with the [pure](https://github.com/sindresorhus/pure) prompt)
 - tmux
 - git
-- gnupg
 - screen
+- gnupg, sops + age, and coding-agent cleanup commands, each
+  [opt-in](#features--opt-in-features)
+
+The same files work on macOS and Linux (tested on Debian 13, Fedora 45 and
+Arch Linux).
 
 The canonical copy lives on a self-hosted Gitea instance; a Gitea push mirror
 (repo Settings → Repository → Mirror Settings) syncs every push to
@@ -16,11 +20,17 @@ The canonical copy lives on a self-hosted Gitea instance; a Gitea push mirror
 **Warning:** Use these dotfiles at your own risk. These will overwrite some
 operating system default settings.
 
+## Requirements
+`bash`, `git` and `rsync`. Optional: `zsh` (the pure prompt is only installed
+when it is present), `gnupg` for the `gpg` feature, and `iproute2` on Linux
+for the `ips`/`ifactive` aliases. On macOS, bash tab completion needs a
+Homebrew bash 4+ with `bash-completion@2`.
+
 ## Git and bootstrap
 
 You can clone the repository wherever you want. The bootstrapper script will
-pull in the latest version, copy the files to your home folder, and install
-(or update) the pure zsh prompt.
+`git pull origin main` (when run from a git checkout), copy the files to your
+home folder, and install (or update) the pure zsh prompt.
 
 ```bash
 git clone https://github.com/brutalgg/dotfiles.git && cd dotfiles
@@ -35,7 +45,7 @@ Run `./bootstrap.sh --help` for all options; the common ones:
 | --- | --- |
 | `-f`, `--force` | Don't prompt; keep the current feature settings |
 | `-n`, `--dry-run` | Preview which files would be overwritten; change nothing |
-| `-w`, `--with gpg,sops` | Enable exactly these features, without asking |
+| `-w`, `--with gpg,sops` | Enable exactly these features (`gpg`, `sops`, `agents`), without asking |
 | `--all` / `--none` | Enable / disable every feature, without asking |
 
 Unattended install with GnuPG only:
@@ -43,6 +53,19 @@ Unattended install with GnuPG only:
 ```bash
 ./bootstrap.sh --force --with gpg
 ```
+
+## Upgrading from a version without `~/.features`
+GnuPG used to be set up on every machine; it is now off unless you opt in.
+On machines that use gpg-agent (for example as the SSH agent), re-run
+bootstrap and enable it, or new shells will fall back to the system SSH
+agent:
+
+```bash
+./bootstrap.sh --with gpg          # add ,sops / ,agents as needed
+```
+
+Turning a feature off stops it from loading and stops syncing its files; it
+does not delete files already in `$HOME` (such as `~/.gnupg`).
 
 # Machine-specific customization
 `bootstrap.sh` **copies** files into `$HOME`, so local edits to tracked files
@@ -62,8 +85,8 @@ needs are off by default. `bootstrap.sh` records your choices in
 `~/.features`, which both shells source right after `~/.path`:
 
 ```bash
-DOTFILES_GPG=1   # sync ~/.gnupg, start gpg-agent, use it as the SSH agent
-DOTFILES_SOPS=1  # sops-enc / sops-dec helpers (key: $SOPS_AGE_KEY_FILE)
+DOTFILES_GPG=1     # sync ~/.gnupg, start gpg-agent, use it as the SSH agent
+DOTFILES_SOPS=1    # sops-enc / sops-dec helpers (below)
 DOTFILES_AGENTS=1  # *-clean commands for coding-agent data (below)
 ```
 
@@ -71,6 +94,11 @@ With `DOTFILES_GPG=1` on macOS, `bootstrap.sh` points gpg-agent at
 `pinentry-mac` if it is installed; on Linux the system default pinentry is
 used. To change features, re-run `bootstrap.sh` rather than editing
 `~/.features` by hand: it also decides whether `~/.gnupg` is synced.
+
+### sops + age (`DOTFILES_SOPS=1`)
+`sops-enc FILE` encrypts to the age public key found in
+`$SOPS_AGE_KEY_FILE` (default `~/.sops/key.txt`; override it in `~/.extra`);
+`sops-dec FILE` decrypts.
 
 ### Coding-agent cleanup (`DOTFILES_AGENTS=1`)
 Each command lists what it will delete, with sizes, and asks first (`-y`
@@ -93,7 +121,7 @@ Sourced *last* by both bash and zsh. Use it for aliases, exports, and
 settings you don't want to commit (work tooling, secrets, one-off hosts):
 
 ```bash
-export SOPS_AGE_KEY_FILE="$HOME/.sops/key.txt"
+export SOPS_AGE_KEY_FILE="$HOME/keys/age.txt"
 alias vpn="sudo wg-quick up wg0"
 ```
 
