@@ -31,35 +31,30 @@ jobs:
       - name: Check out
         shell: sh
         env:
-          # Optional repo Actions variable: PEM of the CA that signed this Gitea's
-          # TLS certificate, for instances not using a publicly trusted CA.
-          CA_CERT: ${{ vars.GITEA_CA_CERT }}
           TOKEN: ${{ github.token }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           REF: ${{ github.ref }}
         run: |
           set -e
-          # Show how the runner provides CA trust (some mount the host's bundle)
-          grep -E ' /etc/(ssl|pki|ca-certificates)' /proc/mounts || true
           quietly() {
             "$@" > /tmp/install.log 2>&1 || { cat /tmp/install.log; return 1; }
           }
+          # The runner mounts the host's /etc/ssl/certs read-only, so the
+          # ca-certificates package can't be set up (Debian) and isn't needed
           if command -v apt-get > /dev/null; then
             export DEBIAN_FRONTEND=noninteractive
             quietly apt-get update
-            quietly apt-get install -y git ca-certificates
+            quietly apt-get install -y --no-install-recommends git
           elif command -v dnf > /dev/null; then
-            quietly dnf install -y git-core ca-certificates
+            quietly dnf install -y git-core
           elif command -v pacman > /dev/null; then
-            quietly pacman -Sy --disable-sandbox --noconfirm --needed git ca-certificates
+            quietly pacman -Sy --disable-sandbox --noconfirm --needed git
           fi
-          set -- -c "http.extraHeader=Authorization: token $TOKEN"
-          if [ -n "$CA_CERT" ]; then
-            printf '%s\n' "$CA_CERT" > /tmp/gitea-ca.pem
-            set -- "$@" -c http.sslCAInfo=/tmp/gitea-ca.pem
-          fi
+          # Fedora's own bundle lives under /etc/pki; use the mounted one
+          bundle=/etc/ssl/certs/ca-certificates.crt
+          [ -f "$bundle" ] && export GIT_SSL_CAINFO="$bundle"
           git init -q .
-          git "$@" fetch -q --depth 1 "$REPO_URL" "$REF"
+          git -c "http.extraHeader=Authorization: token $TOKEN" fetch -q --depth 1 "$REPO_URL" "$REF"
           git checkout -q FETCH_HEAD
           git log -1 --oneline
 

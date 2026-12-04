@@ -185,6 +185,6 @@ tests/container.sh                      # or: tests/container.sh fedora:latest
 
 CI (`.gitea/workflows/test.yaml`) runs the same suite on every push to
 `main` and on pull requests, except while the PR title starts with `WIP:`.
-Removing the prefix starts a run. If the Gitea instance's TLS certificate
-isn't from a publicly trusted CA, put the CA's PEM in the repo Actions
-variable `GITEA_CA_CERT` so the bare distro containers can fetch the repo.
+Removing the prefix starts a run. Jobs run on the runner labelled `default`,
+which mounts its host's `/etc/ssl/certs` (trusting this Gitea's CA) into
+each container; the workflow points git at that bundle.

@@ -27,7 +27,7 @@ check "--force --none installs"    bash -c "asuser 'dotfiles/bootstrap.sh -f --n
 check "--none: no ~/.gnupg"        test ! -e $H/.gnupg
 check "--none: features all 0"     bash -c "! grep -qE '^DOTFILES_(GPG|SOPS|AGENTS)=1' $H/.features"
 check "repo-only files not copied" bash -c "[ ! -e $H/tests ] && [ ! -e $H/.gitea ] && [ ! -e $H/README.md ] && [ ! -e $H/bootstrap.sh ]"
-check "pure prompt cloned"         bash -c "test -e $H/.zsh/pure/prompt_pure_setup || { ls -la $H/.zsh/pure; cat /tmp/b1; false; }"
+check "pure prompt loads"          bash -c "asuser 'zsh -fc \"fpath+=(~/.zsh/pure); autoload -U promptinit; promptinit; prompt pure\"' || { ls -la $H/.zsh/pure; asuser 'git -C ~/.zsh/pure log -1 --oneline; git -C ~/.zsh/pure status --short | head'; cat /tmp/b1; false; }"
 
 # --- shell startup with no features: must be silent ---
 check "bash: stdout clean (ssh)"  bash -c "[ -z \"\$(asuser 'bash -ic true' 2>/dev/null)\" ]"
