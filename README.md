@@ -27,8 +27,22 @@ git clone https://github.com/brutalgg/dotfiles.git && cd dotfiles
 ./bootstrap.sh
 ```
 
-Pass `-f`/`--force` to skip the confirmation prompt, or `-n`/`--dry-run` to
-preview which files would be overwritten without changing anything.
+The script asks before overwriting anything, then asks Y/N (default N) about
+each optional feature (see [`~/.features`](#features--opt-in-features)).
+Run `./bootstrap.sh --help` for all options; the common ones:
+
+| Flag | Effect |
+| --- | --- |
+| `-f`, `--force` | Don't prompt; keep the current feature settings |
+| `-n`, `--dry-run` | Preview which files would be overwritten; change nothing |
+| `-w`, `--with gpg,sops` | Enable exactly these features, without asking |
+| `--all` / `--none` | Enable / disable every feature, without asking |
+
+Unattended install with GnuPG only:
+
+```bash
+./bootstrap.sh --force --with gpg
+```
 
 # Machine-specific customization
 `bootstrap.sh` **copies** files into `$HOME`, so local edits to tracked files
@@ -44,8 +58,8 @@ export PATH="/usr/local/bin:$PATH"
 
 ## `~/.features` — opt-in features
 The dotfiles work on both macOS and Linux. Features that not every machine
-needs are off by default; enable them in `~/.features`, which is read by
-`bootstrap.sh` and sourced right after `~/.path` by both shells:
+needs are off by default. `bootstrap.sh` records your choices in
+`~/.features`, which both shells source right after `~/.path`:
 
 ```bash
 DOTFILES_GPG=1   # sync ~/.gnupg, start gpg-agent, use it as the SSH agent
@@ -54,7 +68,8 @@ DOTFILES_SOPS=1  # sops-enc / sops-dec helpers (key: $SOPS_AGE_KEY_FILE)
 
 With `DOTFILES_GPG=1` on macOS, `bootstrap.sh` points gpg-agent at
 `pinentry-mac` if it is installed; on Linux the system default pinentry is
-used. Re-run `bootstrap.sh` after changing `DOTFILES_GPG`.
+used. To change features, re-run `bootstrap.sh` rather than editing
+`~/.features` by hand: it also decides whether `~/.gnupg` is synced.
 
 ## `~/.extra` — everything else
 Sourced *last* by both bash and zsh. Use it for aliases, exports, and
