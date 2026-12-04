@@ -39,12 +39,19 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -e
+          # Show how the runner provides CA trust (some mount the host's bundle)
+          grep -E ' /etc/(ssl|pki|ca-certificates)' /proc/mounts || true
+          quietly() {
+            "$@" > /tmp/install.log 2>&1 || { cat /tmp/install.log; return 1; }
+          }
           if command -v apt-get > /dev/null; then
-            apt-get update -qq && apt-get install -y -qq git ca-certificates > /dev/null
+            export DEBIAN_FRONTEND=noninteractive
+            quietly apt-get update
+            quietly apt-get install -y git ca-certificates
           elif command -v dnf > /dev/null; then
-            dnf install -y -q git-core ca-certificates > /dev/null
+            quietly dnf install -y git-core ca-certificates
           elif command -v pacman > /dev/null; then
-            pacman -Sy --disable-sandbox --noconfirm --needed -q git ca-certificates > /dev/null
+            quietly pacman -Sy --disable-sandbox --noconfirm --needed git ca-certificates
           fi
           set -- -c "http.extraHeader=Authorization: token $TOKEN"
           if [ -n "$CA_CERT" ]; then
