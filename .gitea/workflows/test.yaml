@@ -22,7 +22,7 @@ jobs:
       matrix:
         image: ["debian:stable-slim", "fedora:latest", "archlinux:latest"]
     name: ${{ matrix.image }}
-    runs-on: ubuntu-latest
+    runs-on: default
     # The tests need a bare distro image, which has no Node, so
     # actions/checkout can't be used; the repo is fetched with git instead.
     container:
