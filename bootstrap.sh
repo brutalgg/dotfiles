@@ -352,6 +352,9 @@ doIt() {
 		else
 			git clone --quiet https://github.com/sindresorhus/pure.git "$HOME/.zsh/pure"
 		fi
+		# compinit -i drops group/world-writable dirs from fpath, which breaks
+		# the prompt when the clone was made under a permissive umask
+		chmod -R go-w "$HOME/.zsh"
 	fi
 }
 

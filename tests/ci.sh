@@ -25,4 +25,7 @@ case "$ID" in
 			iproute2 gnupg ncurses procps-ng bash-completion perl ;;
 	*) echo "unsupported distro: $ID" >&2; exit 1 ;;
 esac
+# Some CI runners start jobs with umask 000; test under it everywhere so
+# permission-sensitive setup (GnuPG, zsh's compinit) is always exercised
+umask 000
 exec bash "$(dirname "$0")/checks.sh"
