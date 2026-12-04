@@ -187,18 +187,32 @@ selectFromFlags() {
 	done
 }
 
+# askYesNo QUESTION CURRENT: prints 1 or 0; Enter (or end of input) keeps
+# CURRENT. Whole-line reads, so "y<Enter>" can't spill into the next question.
+askYesNo() {
+	local hint answer
+	if [ "$2" = 1 ]; then hint="[Y/n]"; else hint="[y/N]"; fi
+	while :; do
+		if ! read -r -p "$1 $hint " answer; then
+			echo "" >&2
+			echo "$2"
+			return
+		fi
+		case "$answer" in
+			"") echo "$2"; return ;;
+			[Yy]|[Yy][Ee][Ss]) echo 1; return ;;
+			[Nn]|[Nn][Oo]) echo 0; return ;;
+			*) echo "  please answer y or n" >&2 ;;
+		esac
+	done
+}
+
 askFeatures() {
-	local f name prompt
+	local f name
 	echo "Choose optional features:"
 	for f in "${features[@]}"; do
 		name=${f%%:*}
-		if isOn "$name"; then prompt="[Y/n]"; else prompt="[y/N]"; fi
-		read -r -p "  ${name}: ${f#*:}? ${prompt} " -n 1
-		[ -n "$REPLY" ] && echo ""
-		case "$REPLY" in
-			[Yy]) setFeature "$name" 1 ;;
-			[Nn]) setFeature "$name" 0 ;;
-		esac
+		setFeature "$name" "$(askYesNo "  ${name}: ${f#*:}?" "$(isOn "$name" && echo 1 || echo 0)")"
 	done
 }
 
@@ -225,17 +239,11 @@ askValue() {
 }
 
 askGit() {
-	local id prompt
+	local id
 	echo "Choose git identities:"
 	for id in "${gitIds[@]}"; do
 		case "$gitFlagged" in *" $id "*) continue ;; esac
-		if gitOn "$id"; then prompt="[Y/n]"; else prompt="[y/N]"; fi
-		read -r -p "  ${id}: use a ${id} git identity? ${prompt} " -n 1
-		[ -n "$REPLY" ] && echo ""
-		case "$REPLY" in
-			[Yy]) gitSet "$id" on 1 ;;
-			[Nn]) gitSet "$id" on 0 ;;
-		esac
+		gitSet "$id" on "$(askYesNo "  ${id}: use a ${id} git identity?" "$(gitOn "$id" && echo 1 || echo 0)")"
 		gitOn "$id" || continue
 		askValue "$id" dir "for repos under" 1
 		askValue "$id" name "name" 1
@@ -370,9 +378,7 @@ if [ "$dryrun" -eq 1 ]; then
 fi
 
 if [ "$force" -eq 0 ]; then
-	read -r -p "This may overwrite existing files in your home directory. Are you sure? (y/n) " -n 1
-	echo ""
-	[[ $REPLY =~ ^[Yy]$ ]] || exit 0
+	[ "$(askYesNo "This may overwrite existing files in your home directory. Are you sure?" 0)" = 1 ] || exit 0
 	[ "$selected" -eq 0 ] && askFeatures
 	askGit
 	checkGit

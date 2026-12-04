@@ -61,13 +61,15 @@ done
 check "--force keeps features"     bash -c "asuser 'dotfiles/bootstrap.sh -f' >/dev/null 2>&1 && grep -qx DOTFILES_GPG=1 $H/.features"
 
 # --- interactive selection: confirm y, gpg n, sops y, agents n ---
-check "interactive answers"        bash -c "printf 'ynyn' | su - tester -c 'dotfiles/bootstrap.sh' >/dev/null 2>&1 && grep -qx DOTFILES_GPG=0 $H/.features && grep -qx DOTFILES_SOPS=1 $H/.features && grep -qx DOTFILES_AGENTS=0 $H/.features"
-check "interactive Enter=current"  bash -c "printf 'y\n\n\n' | su - tester -c 'dotfiles/bootstrap.sh' >/dev/null 2>&1 && grep -qx DOTFILES_SOPS=1 $H/.features && grep -qx DOTFILES_GPG=0 $H/.features"
-check "interactive decline = noop" bash -c "printf 'n' | su - tester -c 'dotfiles/bootstrap.sh' >/dev/null 2>&1; grep -qx DOTFILES_SOPS=1 $H/.features"
+check "interactive answers"        bash -c "printf 'y\nn\ny\nn\n' | su - tester -c 'dotfiles/bootstrap.sh' >/dev/null 2>&1 && grep -qx DOTFILES_GPG=0 $H/.features && grep -qx DOTFILES_SOPS=1 $H/.features && grep -qx DOTFILES_AGENTS=0 $H/.features"
+check "interactive Enter=current"  bash -c "printf 'y\n\n\n\n' | su - tester -c 'dotfiles/bootstrap.sh' >/dev/null 2>&1 && grep -qx DOTFILES_SOPS=1 $H/.features && grep -qx DOTFILES_GPG=0 $H/.features"
+check "interactive decline = noop" bash -c "printf 'n\n' | su - tester -c 'dotfiles/bootstrap.sh' >/dev/null 2>&1; grep -qx DOTFILES_SOPS=1 $H/.features"
 for sh in bash zsh; do
   check "$sh: sops fns (on)"       bash -c "asuser '$sh -ic \"type sops-enc && type sops-dec\"' >/dev/null 2>&1"
   check "$sh: gpg off -> no agent" bash -c "! asuser '$sh -ic \"echo \\\$SSH_AUTH_SOCK\"' 2>/dev/null | grep -q gpg-agent"
 done
+
+check "interactive y+Enter, retry" bash -c "printf 'y\nmaybe\nyes\nno\nN\n' | su - tester -c 'dotfiles/bootstrap.sh' >/dev/null 2>&1 && grep -qx DOTFILES_GPG=1 $H/.features && grep -qx DOTFILES_SOPS=0 $H/.features && grep -qx DOTFILES_AGENTS=0 $H/.features"
 
 # --- git identities (defaults.conf: personal under ~/code/, work off) ---
 gitemail() { asuser "mkdir -p $1 && git -C $1 init -q && git -C $1 config user.$2"; }; export -f gitemail
@@ -83,7 +85,7 @@ check "git: work doesn't inherit key" bash -c "[ \"\$(gitemail code/work/w signi
 check "git: personal unchanged"      bash -c "[ \"\$(gitemail code/p email)\" = brutal@ghostmail.xyz ]"
 check "git: --force keeps both"      bash -c "asuser 'dotfiles/bootstrap.sh -f' >/dev/null 2>&1 && [ \"\$(gitemail code/work/w email)\" = jane@corp.example ] && [ \"\$(gitemail code/p email)\" = brutal@ghostmail.xyz ]"
 check "git: --no-git-personal"       bash -c "asuser 'dotfiles/bootstrap.sh -f --no-git-personal' >/dev/null 2>&1 && [ -z \"\$(gitemail code/p email)\" ] && [ \"\$(gitemail code/work/w email)\" = jane@corp.example ]"
-check "git: interactive answers"     bash -c "printf 'ynnn' > /tmp/in; printf 'y~/src/\\nMe Two\\nme2@example.org\\n-\\nn' >> /tmp/in; su - tester -c 'dotfiles/bootstrap.sh' < /tmp/in >/dev/null 2>&1 && [ \"\$(gitemail src/r email)\" = me2@example.org ] && [ -z \"\$(gitemail code/work/w2 email)\" ]"
+check "git: interactive answers"     bash -c "printf 'y\nn\nn\nn\ny\n~/src/\nMe Two\nme2@example.org\n-\nn\n' > /tmp/in; su - tester -c 'dotfiles/bootstrap.sh' < /tmp/in >/dev/null 2>&1 && [ \"\$(gitemail src/r email)\" = me2@example.org ] && [ -z \"\$(gitemail code/work/w2 email)\" ]"
 
 # --- agent cleanup ---
 asuser 'dotfiles/bootstrap.sh -f --with agents' >/dev/null 2>&1
