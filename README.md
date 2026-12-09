@@ -5,8 +5,12 @@ This dotfile repository contains configuration for the following tools:
 - ZSH (with the [pure](https://github.com/sindresorhus/pure) prompt)
 - tmux
 - git
-- gnupg
 - screen
+- gnupg, sops + age, and coding-agent cleanup commands, each
+  [opt-in](#features--opt-in-features)
+
+The same files work on macOS and Linux (tested on Debian 13, Fedora 45 and
+Arch Linux).
 
 The canonical copy lives on a self-hosted Gitea instance; a Gitea push mirror
 (repo Settings → Repository → Mirror Settings) syncs every push to
@@ -16,19 +20,82 @@ The canonical copy lives on a self-hosted Gitea instance; a Gitea push mirror
 **Warning:** Use these dotfiles at your own risk. These will overwrite some
 operating system default settings.
 
+## Requirements
+`bash`, `git` and `rsync`. Optional: `zsh` (the pure prompt is only installed
+when it is present), `gnupg` for the `gpg` feature, and `iproute2` on Linux
+for the `ips`/`ifactive` aliases. On macOS, bash tab completion needs a
+Homebrew bash 4+ with `bash-completion@2`.
+
 ## Git and bootstrap
 
 You can clone the repository wherever you want. The bootstrapper script will
-pull in the latest version, copy the files to your home folder, and install
-(or update) the pure zsh prompt.
+`git pull origin main` (when run from a git checkout), copy the files to your
+home folder, and install (or update) the pure zsh prompt.
 
 ```bash
 git clone https://github.com/brutalgg/dotfiles.git && cd dotfiles
 ./bootstrap.sh
 ```
 
-Pass `-f`/`--force` to skip the confirmation prompt, or `-n`/`--dry-run` to
-preview which files would be overwritten without changing anything.
+The script asks before overwriting anything, then asks Y/N about each
+optional feature (see [`~/.features`](#features--opt-in-features)) and each
+[git identity](#git-identities). Each question defaults to the machine's
+current setting, else to [`defaults.conf`](#defaultsconf--default-answers).
+Run `./bootstrap.sh --help` for all options; the common ones:
+
+| Flag | Effect |
+| --- | --- |
+| `-f`, `--force` | Don't prompt; keep the current feature settings |
+| `-n`, `--dry-run` | Preview which files would be overwritten; change nothing |
+| `-w`, `--with gpg,sops` | Enable exactly these features (`gpg`, `sops`, `agents`), without asking |
+| `--all` / `--none` | Enable / disable every feature, without asking |
+| `--git-personal DIR`, `--git-work DIR` | Use that identity for repos under `DIR`, without asking |
+| `--no-git-personal`, `--no-git-work` | Don't set up that identity |
+| `--defaults FILE` | Default answers, layered over `defaults.conf` |
+
+Unattended install with GnuPG only:
+
+```bash
+./bootstrap.sh --force --with gpg
+```
+
+Unattended work-machine install, with the work identity's details in a file
+kept outside the repo:
+
+```bash
+cat > ~/work.conf <<'EOF'
+GIT_WORK_NAME="Jane Doe"
+GIT_WORK_EMAIL="jane@corp.example"
+GIT_WORK_SIGNINGKEY="0xDEADBEEF"
+EOF
+./bootstrap.sh --force --git-work ~/code/work --defaults ~/work.conf
+```
+
+## `defaults.conf` — default answers
+`defaults.conf` holds the default answer for every question bootstrap asks:
+which features are on, and each git identity's directory, name, email and
+signing key. It ships with this repo's owner's values (personal identity
+under `~/code/`, work identity off). Edit it in a fork, or keep overrides in
+another file and pass `--defaults FILE`; that file only needs the lines it
+changes. Settings already on a machine (`~/.features`, `~/.gitconfig-*`)
+take precedence, so a re-run keeps them.
+
+## Upgrading from a version without `~/.features`
+GnuPG used to be set up on every machine; it is now off unless you opt in.
+On machines that use gpg-agent (for example as the SSH agent), re-run
+bootstrap and enable it, or new shells will fall back to the system SSH
+agent:
+
+```bash
+./bootstrap.sh --with gpg          # add ,sops / ,agents as needed
+```
+
+Turning a feature off stops it from loading and stops syncing its files; it
+does not delete files already in `$HOME` (such as `~/.gnupg`).
+
+The identity in an old `~/.gitconfig-user` becomes the personal identity's
+default answers. Afterwards that file and any old `~/.gitconfig-work`
+template are no longer used and can be deleted.
 
 # Machine-specific customization
 `bootstrap.sh` **copies** files into `$HOME`, so local edits to tracked files
@@ -42,16 +109,87 @@ Sourced *first* by both bash and zsh, before any feature detection. Example:
 export PATH="/usr/local/bin:$PATH"
 ```
 
+## `~/.features` — opt-in features
+The dotfiles work on both macOS and Linux. Features that not every machine
+needs are off by default. `bootstrap.sh` records your choices in
+`~/.features`, which both shells source right after `~/.path`:
+
+```bash
+DOTFILES_GPG=1     # sync ~/.gnupg, start gpg-agent, use it as the SSH agent
+DOTFILES_SOPS=1    # sops-enc / sops-dec helpers (below)
+DOTFILES_AGENTS=1  # *-clean commands for coding-agent data (below)
+```
+
+With `DOTFILES_GPG=1` on macOS, `bootstrap.sh` points gpg-agent at
+`pinentry-mac` if it is installed; on Linux the system default pinentry is
+used. To change features, re-run `bootstrap.sh` rather than editing
+`~/.features` by hand: it also decides whether `~/.gnupg` is synced.
+
+### sops + age (`DOTFILES_SOPS=1`)
+`sops-enc FILE` encrypts to the age public key found in
+`$SOPS_AGE_KEY_FILE` (default `~/.sops/key.txt`; override it in `~/.extra`);
+`sops-dec FILE` decrypts.
+
+### Coding-agent cleanup (`DOTFILES_AGENTS=1`)
+Each command lists what it will delete, with sizes, and asks first (`-y`
+skips the question). Config, auth, skills and plugins are kept.
+
+| Command | Deletes |
+| --- | --- |
+| `claude-clean` | `~/.claude/` `projects/` (sessions and memories), `sessions/`, `history.jsonl`, `file-history/`, `shell-snapshots/`, `session-env/`, `todos/`, `plans/`, `paste-cache/`, `debug/` |
+| `codex-clean` | `~/.codex/` `sessions/`, `archived_sessions/`, `history.jsonl`, `session_index.jsonl`, `shell_snapshots/`, `log/`, `logs_*.sqlite`, `memories_*.sqlite` |
+| `opencode-clean` | `~/.local/share/opencode/` `opencode.db`, `storage/`, `log/`, `snapshot/`; `~/.local/state/opencode/prompt-history*` |
+| `pi-clean` | `~/.pi/agent/sessions/` |
+| `agents-clean` | all of the above, asking for each agent |
+
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME`/`XDG_STATE_HOME`,
+`PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` are honored. Quit
+the agent before cleaning it.
+
 ## `~/.extra` — everything else
 Sourced *last* by both bash and zsh. Use it for aliases, exports, and
 settings you don't want to commit (work tooling, secrets, one-off hosts):
 
 ```bash
-export SOPS_AGE_KEY_FILE="$HOME/.sops/key.txt"
+export SOPS_AGE_KEY_FILE="$HOME/keys/age.txt"
 alias vpn="sudo wg-quick up wg0"
 ```
 
-## Git identity
-`.gitconfig` includes `~/.gitconfig-user` for repos under `~/code/`.
-`.gitconfig-work` is a template — fill in the placeholders and enable the
-commented `includeIf` block in `.gitconfig` on work machines.
+## Git identities
+`.gitconfig` holds only shared settings and includes `~/.gitconfig-identities`,
+which bootstrap writes. Bootstrap sets up a personal identity, a work
+identity, both or neither, each applied with `includeIf` to repos under a
+directory you choose:
+
+| File | Contents |
+| --- | --- |
+| `~/.gitconfig-identities` | one `includeIf "gitdir/i:<dir>/"` block per identity |
+| `~/.gitconfig-personal`, `~/.gitconfig-work` | `user.name`, `user.email`, `user.signingkey` |
+
+The work identity wins when its directory is inside the personal one (for
+example `~/code/work/` inside `~/code/`). An identity without a signing key
+gets its email as `user.signingkey`, which GnuPG uses to pick the key, so
+work commits never inherit the personal key. Re-run bootstrap to change an
+identity. Hand edits to `~/.gitconfig-personal` or `~/.gitconfig-work` are
+kept, because bootstrap reads them back as the defaults.
+
+# Testing
+`tests/checks.sh` installs the dotfiles for a fresh user in a disposable
+Linux container and checks bootstrap, both shells, the aliases and every
+feature. Run it locally on Debian, Fedora and Arch (Apple `container` or
+docker):
+
+```bash
+tests/container.sh                      # or: tests/container.sh fedora:latest
+```
+
+On a Mac, `tests/macos.sh` runs the macOS equivalents (system bash 3.2, zsh,
+openrsync, BSD `ls`/`du`, `ifconfig`, pinentry-mac wiring) in a throwaway
+`$HOME`, never touching your own. The gpg-agent checks are skipped when GnuPG
+isn't installed, and `ifactive` when `pcregrep` isn't.
+
+CI (`.gitea/workflows/test.yaml`) runs the same suite on every push to
+`main` and on pull requests, except while the PR title starts with `WIP:`.
+Removing the prefix starts a run. Jobs run on the runner labelled `default`,
+which mounts its host's `/etc/ssl/certs` (trusting this Gitea's CA) into
+each container; the workflow points git at that bundle.

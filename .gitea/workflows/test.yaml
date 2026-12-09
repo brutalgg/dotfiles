@@ -1,0 +1,63 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # "edited" lets removing a "WIP:" title prefix start a run
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  linux:
+    # Pushes to main always run. PRs are skipped while their title starts with
+    # "WIP:" (case-insensitive), and edits that don't touch the title are ignored.
+    if: >-
+      github.event_name == 'push' || (
+        !startsWith(github.event.pull_request.title, 'WIP:') &&
+        (github.event.action != 'edited' || github.event.changes.title != null ||
+          github.event.changes.body == null)
+      )
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:stable-slim", "fedora:latest", "archlinux:latest"]
+    name: ${{ matrix.image }}
+    runs-on: default
+    # The tests need a bare distro image, which has no Node, so
+    # actions/checkout can't be used; the repo is fetched with git instead.
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Check out
+        shell: sh
+        env:
+          TOKEN: ${{ github.token }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          set -e
+          quietly() {
+            "$@" > /tmp/install.log 2>&1 || { cat /tmp/install.log; return 1; }
+          }
+          # The runner mounts the host's /etc/ssl/certs read-only, so the
+          # ca-certificates package can't be set up (Debian) and isn't needed
+          if command -v apt-get > /dev/null; then
+            export DEBIAN_FRONTEND=noninteractive
+            quietly apt-get update
+            quietly apt-get install -y --no-install-recommends git
+          elif command -v dnf > /dev/null; then
+            quietly dnf install -y git-core
+          elif command -v pacman > /dev/null; then
+            quietly pacman -Sy --disable-sandbox --noconfirm --needed git
+          fi
+          # Fedora's own bundle lives under /etc/pki; use the mounted one
+          bundle=/etc/ssl/certs/ca-certificates.crt
+          [ -f "$bundle" ] && export GIT_SSL_CAINFO="$bundle"
+          git init -q .
+          git -c "http.extraHeader=Authorization: token $TOKEN" fetch -q --depth 1 "$REPO_URL" "$REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
+
+      - name: Run tests
+        shell: sh
+        run: sh tests/ci.sh

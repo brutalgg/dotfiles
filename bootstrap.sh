@@ -1,59 +1,387 @@
 #!/usr/bin/env bash
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+invokedFrom=$PWD
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
+
+# Opt-in features as "name:description". Each maps to DOTFILES_<NAME>=1 in
+# ~/.features, which both shells source at startup.
+features=(
+	"gpg:GnuPG config, gpg-agent, and gpg-agent as the SSH agent"
+	"sops:sops-enc / sops-dec helpers for sops + age"
+	"agents:commands to clean coding-agent sessions, history and memories"
+)
+
+# Git identities, each applied to repos under its own directory. Work comes
+# last so its includeIf wins when its directory is inside the personal one.
+gitIds=(personal work)
+
+usage() {
+	cat <<-EOF
+	usage: $0 [options]
+
+	  -f, --force          don't ask before overwriting files or for features
+	  -n, --dry-run        show what would be copied; change nothing
+	  -w, --with FEATURES  enable only these features (comma-separated,
+	                       repeatable); skips the feature questions
+	      --all            enable every feature
+	      --none           disable every feature
+	      --git-personal DIR, --git-work DIR
+	                       use that git identity for repos under DIR; skips
+	                       its questions (name/email/key: see --defaults)
+	      --no-git-personal, --no-git-work
+	                       don't set up that git identity
+	      --defaults FILE  default answers, layered over ./defaults.conf
+	  -h, --help           show this help
+
+	Features:
+	EOF
+	for f in "${features[@]}"; do
+		printf '  %-8s %s\n' "${f%%:*}" "${f#*:}"
+	done
+	cat <<-EOF
+
+	Without flags, you are asked about each feature and git identity. Each
+	question defaults to this machine's current setting, else defaults.conf.
+	With --force or --dry-run, those settings are used without asking.
+	EOF
+}
+
+featureVar() {
+	echo "DOTFILES_$(echo "$1" | tr '[:lower:]' '[:upper:]')"
+}
+
+isFeature() {
+	for f in "${features[@]}"; do
+		[ "${f%%:*}" = "$1" ] && return 0
+	done
+	return 1
+}
+
+# gitVar ID FIELD -> name of the variable holding that setting
+gitVar() {
+	local id
+	id=$(echo "$1" | tr '[:lower:]' '[:upper:]')
+	case "$2" in
+		on) echo "DOTFILES_GIT_${id}" ;;
+		dir) echo "DOTFILES_GIT_${id}_DIR" ;;
+		*) echo "GIT_${id}_$(echo "$2" | tr '[:lower:]' '[:upper:]')" ;;
+	esac
+}
+
+gitGet() {
+	local var
+	var=$(gitVar "$1" "$2")
+	echo "${!var:-}"
+}
+
+gitSet() {
+	printf -v "$(gitVar "$1" "$2")" '%s' "$3"
+}
+
+gitOn() {
+	[ "$(gitGet "$1" on)" = 1 ]
+}
+
+tildify() {
+	case "$1" in "$HOME"/*) echo "~/${1#"$HOME"/}" ;; *) echo "$1" ;; esac
+}
+
+untildify() {
+	case "$1" in "~/"*) echo "$HOME/${1#"~/"}" ;; *) echo "$1" ;; esac
+}
 
 force=0
 dryrun=0
-for arg in "$@"; do
-	case "$arg" in
+defaultsFiles=(defaults.conf)
+gitFlagged=" "
+selected=0 # 1 when features were chosen by flags
+all=0
+with=()
+while [ $# -gt 0 ]; do
+	case "$1" in
 		-f|--force) force=1 ;;
 		-n|--dry-run) dryrun=1 ;;
-		*) echo "usage: $0 [-f|--force] [-n|--dry-run]"; exit 1 ;;
+		-w|--with)
+			[ -n "$2" ] || { usage >&2; exit 1; }
+			with+=("$2")
+			selected=1
+			shift ;;
+		--with=*) with+=("${1#*=}"); selected=1 ;;
+		--all) all=1; selected=1 ;;
+		--none) selected=1 ;;
+		--git-personal|--git-work)
+			[ -n "$2" ] || { usage >&2; exit 1; }
+			id=${1#--git-}
+			gitSet "$id" flagOn 1
+			gitSet "$id" flagDir "$2"
+			gitFlagged+="$id "
+			shift ;;
+		--no-git-personal|--no-git-work)
+			id=${1#--no-git-}
+			gitSet "$id" flagOn 0
+			gitFlagged+="$id " ;;
+		--defaults)
+			[ -n "$2" ] || { usage >&2; exit 1; }
+			case "$2" in /*) file=$2 ;; *) file=$invokedFrom/$2 ;; esac
+			[ -r "$file" ] || { echo "cannot read defaults file: $2" >&2; exit 1; }
+			defaultsFiles+=("$file")
+			shift ;;
+		-h|--help) usage; exit 0 ;;
+		*) usage >&2; exit 1 ;;
 	esac
+	shift
+done
+with=(${with[*]//,/ })
+
+for name in "${with[@]}"; do
+	if ! isFeature "$name"; then
+		echo "unknown feature: $name (see --help)" >&2
+		exit 1
+	fi
 done
 
-function doIt() {
-	if [ -d .git ]; then
-		git pull origin main
+# Precedence, lowest first: defaults files, this machine's ~/.features and
+# identity files, then flags and answers.
+for f in "${defaultsFiles[@]}"; do
+	source "$f"
+done
+[ -r ~/.features ] && source ~/.features
+
+# Old installs kept the personal identity in ~/.gitconfig-user and a
+# placeholder template in ~/.gitconfig-work.
+for id in "${gitIds[@]}"; do
+	file=~/.gitconfig-$id
+	[ "$id" = personal ] && [ ! -f "$file" ] && file=~/.gitconfig-user
+	[ -f "$file" ] || continue
+	for field in name email signingkey; do
+		value=$(git config -f "$file" "user.$field")
+		case "$value" in ""|"{"*"}") ;; *) gitSet "$id" "$field" "$value" ;; esac
+	done
+	[ "$(gitGet "$id" signingkey)" = "$(gitGet "$id" email)" ] && gitSet "$id" signingkey ""
+done
+
+for id in $gitFlagged; do
+	gitSet "$id" on "$(gitGet "$id" flagOn)"
+	[ -n "$(gitGet "$id" flagDir)" ] && gitSet "$id" dir "$(untildify "$(gitGet "$id" flagDir)")"
+done
+
+isOn() {
+	local var
+	var=$(featureVar "$1")
+	[ "${!var:-0}" = 1 ]
+}
+
+setFeature() {
+	printf -v "$(featureVar "$1")" '%s' "$2"
+}
+
+selectFromFlags() {
+	local f name value w
+	for f in "${features[@]}"; do
+		name=${f%%:*}
+		value=$all
+		for w in "${with[@]}"; do
+			[ "$w" = "$name" ] && value=1
+		done
+		setFeature "$name" "$value"
+	done
+}
+
+# askYesNo QUESTION CURRENT: prints 1 or 0; Enter (or end of input) keeps
+# CURRENT. Whole-line reads, so "y<Enter>" can't spill into the next question.
+askYesNo() {
+	local hint answer
+	if [ "$2" = 1 ]; then hint="[Y/n]"; else hint="[y/N]"; fi
+	while :; do
+		if ! read -r -p "$1 $hint " answer; then
+			echo "" >&2
+			echo "$2"
+			return
+		fi
+		case "$answer" in
+			"") echo "$2"; return ;;
+			[Yy]|[Yy][Ee][Ss]) echo 1; return ;;
+			[Nn]|[Nn][Oo]) echo 0; return ;;
+			*) echo "  please answer y or n" >&2 ;;
+		esac
+	done
+}
+
+askFeatures() {
+	local f name
+	echo "Choose optional features:"
+	for f in "${features[@]}"; do
+		name=${f%%:*}
+		setFeature "$name" "$(askYesNo "  ${name}: ${f#*:}?" "$(isOn "$name" && echo 1 || echo 0)")"
+	done
+}
+
+# askValue ID FIELD LABEL REQUIRED: Enter keeps the shown value, "-" clears it
+askValue() {
+	local current shown
+	while :; do
+		current=$(gitGet "$1" "$2")
+		shown=$current
+		[ "$2" = dir ] && shown=$(tildify "$current")
+		if ! read -r -p "    $3 [${shown}]: "; then
+			echo ""
+			[ "$4" = 1 ] && [ -z "$current" ] && { echo "no answer for required $3" >&2; exit 1; }
+			break
+		fi
+		case "$REPLY" in
+			"") ;;
+			-) gitSet "$1" "$2" "" ;;
+			*) [ "$2" = dir ] && REPLY=$(untildify "$REPLY"); gitSet "$1" "$2" "$REPLY" ;;
+		esac
+		[ "$4" = 1 ] && [ -z "$(gitGet "$1" "$2")" ] && { echo "    required"; continue; }
+		break
+	done
+}
+
+askGit() {
+	local id
+	echo "Choose git identities:"
+	for id in "${gitIds[@]}"; do
+		case "$gitFlagged" in *" $id "*) continue ;; esac
+		gitSet "$id" on "$(askYesNo "  ${id}: use a ${id} git identity?" "$(gitOn "$id" && echo 1 || echo 0)")"
+		gitOn "$id" || continue
+		askValue "$id" dir "for repos under" 1
+		askValue "$id" name "name" 1
+		askValue "$id" email "email" 1
+		askValue "$id" signingkey "signing key (- for none)" 0
+	done
+}
+
+checkGit() {
+	local id
+	for id in "${gitIds[@]}"; do
+		gitOn "$id" || continue
+		if [ -z "$(gitGet "$id" dir)" ] || [ -z "$(gitGet "$id" name)" ] || [ -z "$(gitGet "$id" email)" ]; then
+			echo "git identity '$id' needs a directory, name and email: set $(gitVar "$id" dir), $(gitVar "$id" name) and $(gitVar "$id" email) in a --defaults file, or run interactively" >&2
+			exit 1
+		fi
+	done
+}
+
+writeGit() {
+	local id file dir key
+	{
+		echo "# Written by dotfiles bootstrap.sh; re-run it to change identities."
+		for id in "${gitIds[@]}"; do
+			gitOn "$id" || continue
+			dir=$(gitGet "$id" dir)
+			printf '[includeIf "gitdir/i:%s/"]\n\tpath = ~/.gitconfig-%s\n' "${dir%/}" "$id"
+		done
+	} > ~/.gitconfig-identities
+
+	for id in "${gitIds[@]}"; do
+		gitOn "$id" || continue
+		file=~/.gitconfig-$id
+		rm -f "$file"
+		git config -f "$file" user.name "$(gitGet "$id" name)"
+		git config -f "$file" user.email "$(gitGet "$id" email)"
+		# Without a key, select by email (GnuPG's default) so a nested identity
+		# can't inherit the outer identity's key
+		key=$(gitGet "$id" signingkey)
+		git config -f "$file" user.signingkey "${key:-$(gitGet "$id" email)}"
+	done
+}
+
+writeFeatures() {
+	local f id
+	{
+		echo "# Written by dotfiles bootstrap.sh; re-run it to change."
+		for f in "${features[@]}"; do
+			echo "$(featureVar "${f%%:*}")=$(isOn "${f%%:*}" && echo 1 || echo 0)"
+		done
+		for id in "${gitIds[@]}"; do
+			echo "$(gitVar "$id" on)=$(gitOn "$id" && echo 1 || echo 0)"
+			printf '%s=%q\n' "$(gitVar "$id" dir)" "$(gitGet "$id" dir)"
+		done
+	} > ~/.features
+}
+
+showFeatures() {
+	local f id on=() ids=()
+	for f in "${features[@]}"; do
+		isOn "${f%%:*}" && on+=("${f%%:*}")
+	done
+	echo "Enabled features: ${on[*]:-none}"
+	for id in "${gitIds[@]}"; do
+		gitOn "$id" && ids+=("$id: $(gitGet "$id" email) under $(tildify "$(gitGet "$id" dir)")")
+	done
+	if [ ${#ids[@]} -eq 0 ]; then
+		echo "Git identities: none"
+	else
+		echo "Git identities:"
+		printf '  %s\n' "${ids[@]}"
 	fi
+}
 
-	rsync --exclude ".git/" \
-		--exclude ".gitignore" \
-		--exclude ".DS_Store" \
-		--exclude "bootstrap.sh" \
-		--exclude "README.md" \
-		-avh --no-perms . ~
+excludes() {
+	echo --exclude=.git/ --exclude=.gitignore --exclude=.DS_Store \
+		--exclude=bootstrap.sh --exclude=README.md --exclude=tests/ \
+		--exclude=.gitea/ --exclude=defaults.conf
+	isOn gpg || echo --exclude=.gnupg/
+}
 
+configureGpg() {
 	# GnuPG refuses to load configs from a directory with loose permissions
 	chmod 700 ~/.gnupg
 	chmod 600 ~/.gnupg/*.conf
 
-	# Install or update the pure zsh prompt
-	if [ -d "$HOME/.zsh/pure/.git" ]; then
-		git -C "$HOME/.zsh/pure" pull --quiet
-	else
-		git clone --quiet https://github.com/sindresorhus/pure.git "$HOME/.zsh/pure"
+	if [ "$(uname)" = "Darwin" ]; then
+		for pinentry in "$(command -v pinentry-mac)" /opt/homebrew/bin/pinentry-mac /usr/local/bin/pinentry-mac; do
+			if [ -x "$pinentry" ]; then
+				echo "pinentry-program $pinentry" >> ~/.gnupg/gpg-agent.conf
+				break
+			fi
+		done
 	fi
 }
 
+doIt() {
+	if [ -d .git ]; then
+		git pull origin main
+	fi
+
+	writeFeatures
+	writeGit
+	showFeatures
+
+	rsync $(excludes) -avh --no-perms . ~
+
+	isOn gpg && configureGpg
+
+	# Install or update the pure zsh prompt
+	if command -v zsh > /dev/null 2>&1; then
+		if [ -d "$HOME/.zsh/pure/.git" ]; then
+			git -C "$HOME/.zsh/pure" pull --quiet
+		else
+			git clone --quiet https://github.com/sindresorhus/pure.git "$HOME/.zsh/pure"
+		fi
+		# compinit -i drops group/world-writable dirs from fpath, which breaks
+		# the prompt when the clone was made under a permissive umask
+		chmod -R go-w "$HOME/.zsh"
+	fi
+}
+
+[ "$selected" -eq 1 ] && selectFromFlags
+
+checkGit
+
 if [ "$dryrun" -eq 1 ]; then
+	showFeatures
 	echo "Dry run: these files would be copied to $HOME"
-	rsync --exclude ".git/" \
-		--exclude ".gitignore" \
-		--exclude ".DS_Store" \
-		--exclude "bootstrap.sh" \
-		--exclude "README.md" \
-		-avhn --no-perms . ~
+	rsync $(excludes) -avhn --no-perms . ~
 	exit 0
 fi
 
-if [ "$force" -eq 1 ]; then
-	doIt
-else
-	read -p "This may overwrite existing files in your home directory. Are you sure? (y/n) " -n 1
-	echo ""
-	if [[ $REPLY =~ ^[Yy]$ ]]; then
-		doIt
-	fi
+if [ "$force" -eq 0 ]; then
+	[ "$(askYesNo "This may overwrite existing files in your home directory. Are you sure?" 0)" = 1 ] || exit 0
+	[ "$selected" -eq 0 ] && askFeatures
+	askGit
+	checkGit
 fi
-unset doIt
+
+doIt

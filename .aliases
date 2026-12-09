@@ -15,13 +15,16 @@ alias -- -="cd -"
 # ---------------------------------------------------------------------------
 # Listing (ls)
 # ---------------------------------------------------------------------------
-# Detect which `ls` flavor is in use
-if ls --color > /dev/null 2>&1; then # GNU `ls`
+# Detect which `ls` flavor is in use. macOS `ls` accepts --color too, so
+# only `--version` tells GNU apart.
+if command ls --version > /dev/null 2>&1; then # GNU `ls`
 	colorflag="--color"
 	export LS_COLORS='no=00:fi=00:di=01;31:ln=01;36:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arj=01;31:*.taz=01;31:*.lzh=01;31:*.zip=01;31:*.z=01;31:*.Z=01;31:*.gz=01;31:*.bz2=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.jpg=01;35:*.jpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.avi=01;35:*.fli=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.ogg=01;35:*.mp3=01;35:*.wav=01;35:'
-else # macOS `ls`
+elif command ls -G -d . > /dev/null 2>&1; then # macOS/BSD `ls`
 	colorflag="-G"
 	export LSCOLORS='BxBxhxDxfxhxhxhxhxcxcx'
+else
+	colorflag=""
 fi
 
 # List all files colorized in long format
@@ -41,28 +44,112 @@ alias ls="command ls ${colorflag}"
 # ---------------------------------------------------------------------------
 # Note: `GREP_OPTIONS="--color=auto"` is deprecated, hence the alias usage.
 alias grep='grep --color=auto'
-alias fgrep='fgrep --color=auto'
-alias egrep='egrep --color=auto'
+# GNU grep 3.8+ warns that fgrep/egrep are obsolescent; `-F`/`-E` work everywhere
+alias fgrep='grep -F --color=auto'
+alias egrep='grep -E --color=auto'
 
 # ---------------------------------------------------------------------------
 # Network
 # ---------------------------------------------------------------------------
 alias pubip="dig +short myip.opendns.com @resolver1.opendns.com"
-alias ips="ifconfig -a | grep -o 'inet6\? \(addr:\)\?\s\?\(\(\([0-9]\+\.\)\{3\}[0-9]\+\)\|[a-fA-F0-9:]\+\)' | awk '{ sub(/inet6? (addr:)? ?/, \"\"); print }'"
 
-# Show active network interfaces (requires pcregrep)
-alias ifactive="ifconfig | pcregrep -M -o '^[^\t:]+:([^\n]|\n\t)*status: active'"
+# All local IP addresses (ifconfig is deprecated/absent on most Linux distros)
+if [ "$(uname)" = "Darwin" ]; then
+	alias ips="ifconfig -a | grep -o 'inet6\? \(addr:\)\?\s\?\(\(\([0-9]\+\.\)\{3\}[0-9]\+\)\|[a-fA-F0-9:]\+\)' | awk '{ sub(/inet6? (addr:)? ?/, \"\"); print }'"
+	# Show active network interfaces (requires pcregrep)
+	alias ifactive="ifconfig | pcregrep -M -o '^[^\t:]+:([^\n]|\n\t)*status: active'"
+else
+	alias ips="ip -o addr show | awk '{ split(\$4, a, \"/\"); print a[1] }'"
+	alias ifactive="ip -br link show up"
+fi
 
 # ---------------------------------------------------------------------------
 # Encryption (sops + age)
 # ---------------------------------------------------------------------------
-# Requires SOPS_AGE_KEY_FILE to be set (see ~/.extra / .zshrc)
-# for mac
-# alias sops-enc="sops --encrypt --age $(cat $SOPS_AGE_KEY_FILE |grep "public key: " | sed -E 's/# public key: (.*)/\1/')"
-# alias sops-dec="sops --decrypt --age $(cat $SOPS_AGE_KEY_FILE |grep "public key: " | sed -E 's/# public key: (.*)/\1/')"
-# for linux
-# alias sops-enc="sops --encrypt --age $(cat $SOPS_AGE_KEY_FILE |grep -oP "public key: \K(.*)")"
-# alias sops-dec="sops --decrypt --age $(cat $SOPS_AGE_KEY_FILE |grep -oP "public key: \K(.*)")"
+# Opt in with DOTFILES_SOPS=1 in ~/.features
+if [ "${DOTFILES_SOPS:-0}" = 1 ]; then
+	export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-$HOME/.sops/key.txt}"
+	sops-enc() {
+		sops --encrypt --age "$(sed -n 's/^# public key: //p' "$SOPS_AGE_KEY_FILE")" "$@"
+	}
+	sops-dec() {
+		sops --decrypt "$@"
+	}
+fi
+
+# ---------------------------------------------------------------------------
+# Coding agents: delete local sessions, history, memories and logs
+# ---------------------------------------------------------------------------
+# Opt in with DOTFILES_AGENTS=1 in ~/.features. Config, auth, skills and
+# plugins are kept. Each command lists what it will delete and asks first;
+# pass -y to skip the question.
+if [ "${DOTFILES_AGENTS:-0}" = 1 ]; then
+	# _agent_clean NAME [-y] PATH... (PATH's last component may be a glob)
+	_agent_clean() {
+		local name=$1 yes=0 p found=""
+		shift
+		[ "$1" = "-y" ] && { yes=1; shift; }
+		for p in "$@"; do
+			[ -d "${p%/*}" ] || continue
+			found+=$(find "${p%/*}" -mindepth 1 -maxdepth 1 -name "${p##*/}")$'\n'
+		done
+		found=$(printf '%s' "$found" | grep -v '^$' | sort -u)
+		if [ -z "$found" ]; then
+			echo "$name: nothing to clean"
+			return 0
+		fi
+		echo "$name: will delete"
+		printf '%s\n' "$found" | while IFS= read -r p; do
+			du -sh -- "$p" 2> /dev/null
+		done
+		if [ "$yes" -eq 0 ]; then
+			printf 'Continue? [y/N] '
+			read -r reply
+			case "$reply" in [Yy]*) ;; *) echo "skipped"; return 1 ;; esac
+		fi
+		printf '%s\n' "$found" | while IFS= read -r p; do
+			rm -rf -- "$p"
+		done
+		echo "$name: cleaned"
+	}
+
+	# Keeps settings, CLAUDE.md, skills, plugins and ~/.claude.json (auth)
+	claude-clean() {
+		local d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+		_agent_clean claude "$@" "$d/projects" "$d/sessions" "$d/history.jsonl" \
+			"$d/file-history" "$d/shell-snapshots" "$d/session-env" "$d/todos" \
+			"$d/plans" "$d/paste-cache" "$d/debug"
+	}
+
+	# Keeps config.toml, auth.json, rules, skills and plugins
+	codex-clean() {
+		local d="${CODEX_HOME:-$HOME/.codex}"
+		_agent_clean codex "$@" "$d/sessions" "$d/archived_sessions" \
+			"$d/history.jsonl" "$d/session_index.jsonl" "$d/shell_snapshots" \
+			"$d/log" "$d/logs_*.sqlite*" "$d/memories_*.sqlite*"
+	}
+
+	# Keeps ~/.config/opencode and auth.json
+	opencode-clean() {
+		local d="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
+		local s="${XDG_STATE_HOME:-$HOME/.local/state}/opencode"
+		_agent_clean opencode "$@" "$d/opencode.db*" "$d/storage" "$d/log" \
+			"$d/snapshot" "$s/prompt-history*"
+	}
+
+	# Keeps auth.json, settings and AGENTS.md
+	pi-clean() {
+		_agent_clean pi "$@" \
+			"${PI_CODING_AGENT_SESSION_DIR:-${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions}"
+	}
+
+	agents-clean() {
+		claude-clean "$@"
+		codex-clean "$@"
+		opencode-clean "$@"
+		pi-clean "$@"
+	}
+fi
 
 # ---------------------------------------------------------------------------
 # macOS only
