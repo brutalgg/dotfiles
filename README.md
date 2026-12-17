@@ -74,8 +74,9 @@ EOF
 ## `defaults.conf` — default answers
 `defaults.conf` holds the default answer for every question bootstrap asks:
 which features are on, and each git identity's directory, name, email and
-signing key. It ships with this repo's owner's values (personal and
-personal-agent identities under `~/code/`, work identities off). Edit it in a fork, or keep overrides in
+signing key. It ships with this repo's owner's values (personal identity
+under `~/code/`, personal-agent identity under `~/Documents/code/`, work
+identities off). Edit it in a fork, or keep overrides in
 another file and pass `--defaults FILE`; that file only needs the lines it
 changes. Settings already on a machine (`~/.features`, `~/.gitconfig-*`)
 take precedence, so a re-run keeps them.
