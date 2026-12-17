@@ -31,6 +31,12 @@
   # from the user and host names
   useConfigOnly = true
 
+# This machine's own settings (Git LFS, safe.directory, ...). Bootstrap never
+# writes it, so it survives re-runs. Included before the identities so they
+# still win.
+[include]
+  path = ~/.gitconfig-local
+
 # Per-directory identities (includeIf blocks), written by bootstrap.sh
 [include]
   path = ~/.gitconfig-identities
