@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+
+: "${GITEA_HOST:?Set GITEA_HOST in the Gitea MCP configuration}"
+: "${GITEA_MCP_ACCOUNT:?Set GITEA_MCP_ACCOUNT in the Gitea MCP configuration}"
+unset GITEA_ACCESS_TOKEN GITEA_ACCESS_TOKEN_FILE
+
+# GUI clients may start without the shell's Homebrew or user PATH entries.
+export PATH="${PATH:-/usr/bin:/bin}:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+server=$(command -v gitea-mcp-server || command -v gitea-mcp) ||
+	fail "Install gitea-mcp-server or gitea-mcp."
+
+case "$(uname -s)" in
+	Darwin)
+		GITEA_ACCESS_TOKEN=$(security find-generic-password -s gitea-mcp -a "$GITEA_MCP_ACCOUNT" -w) ||
+			fail "Cannot read gitea-mcp for $GITEA_MCP_ACCOUNT from Keychain."
+		;;
+	Linux)
+		command -v secret-tool >/dev/null || fail "Install secret-tool and start a Secret Service session."
+		GITEA_ACCESS_TOKEN=$(secret-tool lookup service gitea-mcp account "$GITEA_MCP_ACCOUNT") ||
+			fail "Cannot read gitea-mcp for $GITEA_MCP_ACCOUNT from Secret Service."
+		;;
+	*) fail "Unsupported operating system for Gitea credentials." ;;
+esac
+[ -n "$GITEA_ACCESS_TOKEN" ] || fail "The Gitea credential is empty."
+export GITEA_ACCESS_TOKEN
+exec "$server" -t stdio

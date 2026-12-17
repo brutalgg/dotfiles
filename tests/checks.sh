@@ -24,6 +24,7 @@ check "help lists features"        bash -c "asuser 'dotfiles/bootstrap.sh --help
 check "unknown feature rejected"   bash -c "! asuser 'dotfiles/bootstrap.sh -f --with nope'"
 check "dry run changes nothing"    bash -c "asuser 'dotfiles/bootstrap.sh -n --all' | grep -q 'Enabled features: gpg sops agents' && [ ! -e $H/.features ] && [ ! -e $H/.aliases ]"
 check "--force --none installs"    bash -c "asuser 'dotfiles/bootstrap.sh -f --none' >/tmp/b1 2>&1 && [ -f $H/.aliases ] && [ -f $H/.zshrc ]"
+check "Gitea MCP credential lookup" sh "$SRC/tests/gitea-mcp.sh" "$H/.local/bin/gitea-mcp-launcher"
 check "--none: no ~/.gnupg"        test ! -e $H/.gnupg
 check "--none: features all 0"     bash -c "! grep -qE '^DOTFILES_(GPG|SOPS|AGENTS)=1' $H/.features"
 check "repo-only files not copied" bash -c "[ ! -e $H/tests ] && [ ! -e $H/.gitea ] && [ ! -e $H/README.md ] && [ ! -e $H/bootstrap.sh ]"
