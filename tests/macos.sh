@@ -162,6 +162,14 @@ check "agent: signed commit verifies" 'run env GIT_CONFIG_GLOBAL="$H/.gitconfig-
 boot -f --no-git-work '--no-git-work-agent=~/Documents/code/work2' > /dev/null 2>&1
 check "agent: off agent dir closed"  '[ -z "$(agentcfg Documents/code/work2/a user.email)" ] && [ "$(agentcfg Documents/code/b user.email)" = coder@kanto.internal ]'
 
+# --- ~/.gitconfig-local ---
+run git config -f "$H/.gitconfig-local" alias.localtest '!echo local'
+run git config -f "$H/.gitconfig-local" user.email local@example.org
+boot -f > /dev/null 2>&1
+check "git: local config survives"   '[ "$(run git localtest)" = local ]'
+check "git: identities beat local"   '[ "$(gitcfg Documents/code/a email)" = me2@example.org ]'
+check "agent: local config, no user" '[ "$(run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git localtest)" = local ] && [ "$(agentcfg Documents/code/a user.email)" = coder@kanto.internal ] && [ -z "$(agentcfg elsewhere3 user.email)" ]'
+
 # --- agent cleanup ---
 boot -f --with agents > /dev/null 2>&1
 seed() {

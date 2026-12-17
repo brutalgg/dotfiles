@@ -109,6 +109,13 @@ check "agent: allowed signers"       grep -qx 'bot@corp.example namespaces="git"
 check "agent: off agent dir closed"  bash -c "asuser 'dotfiles/bootstrap.sh -f --no-git-work --no-git-work-agent=~/Documents/code/work2' >/dev/null 2>&1 && [ -z \"\$(agentcfg Documents/code/work2/a user.email)\" ] && [ \"\$(agentcfg Documents/code/b user.email)\" = coder@kanto.internal ]"
 check "git: unknown identity flag"   bash -c "! asuser 'dotfiles/bootstrap.sh -n --git-nope ~/x' >/dev/null 2>&1"
 
+# --- ~/.gitconfig-local ---
+asuser 'git config -f ~/.gitconfig-local alias.localtest "!echo local" && git config -f ~/.gitconfig-local user.email local@example.org'
+asuser 'dotfiles/bootstrap.sh -f' >/dev/null 2>&1
+check "git: local config survives"   bash -c "[ \"\$(asuser 'git localtest')\" = local ] && [ \"\$(asuser 'git config -f ~/.gitconfig-local alias.localtest')\" = '!echo local' ]"
+check "git: identities beat local"   bash -c "[ \"\$(gitemail Documents/code/a email)\" = me2@example.org ]"
+check "agent: local config, no user" bash -c "[ \"\$(asuser 'GIT_CONFIG_GLOBAL=\$HOME/.gitconfig-agent git localtest')\" = local ] && [ \"\$(agentcfg Documents/code/a user.email)\" = coder@kanto.internal ] && [ -z \"\$(agentcfg elsewhere3 user.email)\" ]"
+
 # --- agent cleanup ---
 asuser 'dotfiles/bootstrap.sh -f --with agents' >/dev/null 2>&1
 seed='mkdir -p ~/.claude/projects/p/memory ~/.claude/skills ~/.codex/sessions ~/.local/share/opencode/storage ~/.local/state/opencode "$HOME/.pi/agent/sessions/a b";

@@ -243,6 +243,19 @@ Open a fresh terminal and check that it starts without a Gitea prompt.
 Restart the client and ask it to call Gitea's `get_me` tool. Confirm it
 returns the expected account.
 
+## `~/.gitconfig-local` — git settings
+`~/.gitconfig` is overwritten on every run, so commands that write to it
+(`git config --global`, `git lfs install`) lose their changes on the next
+bootstrap. Put this machine's git settings in `~/.gitconfig-local` instead.
+`~/.gitconfig` includes it, and so does the
+[agents' config](#coding-agent-identities). Identities don't belong here:
+the identity files override it, and agents ignore its `user.*` settings.
+
+```bash
+git lfs install --file ~/.gitconfig-local
+git config -f ~/.gitconfig-local --add safe.directory /work
+```
+
 ## `~/.extra` — everything else
 Sourced *last* by both bash and zsh. Use it for aliases, exports, and
 settings you don't want to commit (work tooling, secrets, one-off hosts):
