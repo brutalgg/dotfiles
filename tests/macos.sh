@@ -58,6 +58,9 @@ echo "== macOS $(sw_vers -productVersion), $(/bin/bash --version | head -1), $(z
 # --- bootstrap with /bin/bash 3.2 and the system rsync ---
 check "help lists features"          'boot --help | grep -q agents'
 check "unknown feature rejected"     '! boot -f --with nope'
+printf 'gitdir: /nowhere\n' > "$T/dotfiles/.git"   # a linked worktree's .git is a file
+check "worktree .git not copied"     '! boot -n --none | grep -qx "\.git"'
+rm "$T/dotfiles/.git"
 check "dry run writes nothing"       'boot -n --all | grep -q "Enabled features: gpg sops agents" && [ ! -e "$H/.features" ] && [ ! -e "$H/.aliases" ]'
 # CI runners use umask 000; the install must still work under it
 run /bin/bash -c "umask 000; exec /bin/bash '$T/dotfiles/bootstrap.sh' -f --none" > "$T/b1.log" 2>&1

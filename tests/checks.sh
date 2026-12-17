@@ -23,6 +23,7 @@ H=/home/tester
 check "help lists features"        bash -c "asuser 'dotfiles/bootstrap.sh --help' | grep -q agents"
 check "unknown feature rejected"   bash -c "! asuser 'dotfiles/bootstrap.sh -f --with nope'"
 check "dry run changes nothing"    bash -c "asuser 'dotfiles/bootstrap.sh -n --all' | grep -q 'Enabled features: gpg sops agents' && [ ! -e $H/.features ] && [ ! -e $H/.aliases ]"
+check "worktree .git not copied"   bash -c "printf 'gitdir: /nowhere\\n' > $H/dotfiles/.git && ! asuser 'dotfiles/bootstrap.sh -n --none' | grep -qx '\\.git'; r=\$?; rm $H/dotfiles/.git; exit \$r"
 check "--force --none installs"    bash -c "asuser 'dotfiles/bootstrap.sh -f --none' >/tmp/b1 2>&1 && [ -f $H/.aliases ] && [ -f $H/.zshrc ]"
 check "Gitea MCP credential lookup" sh "$SRC/tests/gitea-mcp.sh" "$H/.local/bin/gitea-mcp-launcher"
 check "--none: no ~/.gnupg"        test ! -e $H/.gnupg
