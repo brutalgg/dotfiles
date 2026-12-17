@@ -39,6 +39,7 @@ quiet_start() {
 }
 has() { grep -qx "$1" "$H/.features"; }
 gitcfg() { mkdir -p "$H/$1" && git -C "$H/$1" init -q && run git -C "$H/$1" config "user.$2"; }
+agentcfg() { mkdir -p "$H/$1" && git -C "$H/$1" init -q && run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/$1" config "$2"; }
 mode() { stat -f %Lp "$1"; }
 
 pass=0 fail=0 skip=0 results=()
@@ -142,6 +143,24 @@ boot -f --no-git-personal > /dev/null 2>&1
 check "git: --no-git-personal"       '[ -z "$(gitcfg code/p email)" ] && [ "$(gitcfg code/work/w email)" = jane@corp.example ]'
 iboot 'y\nn\nn\nn\ny\n~/src/\nMe Two\nme2@example.org\n-\nn\n'
 check "git: interactive answers"     '[ "$(gitcfg src/r email)" = me2@example.org ] && [ -z "$(gitcfg code/work/w2 email)" ]'
+check "git: commit needs identity"   '! run git -C "$H/elsewhere" commit --allow-empty -qm x'
+check "git: whoami without identity" 'run git -C "$H/elsewhere" whoami | grep -q "^no identity"'
+
+# --- coding-agent identities (defaults.conf: personal-agent under ~/Documents/code/) ---
+boot -f --git-personal '~/Documents/code' --git-work '~/Documents/code/work' --defaults "$T/work.conf" > /dev/null 2>&1
+check "agent: identity under ~/Documents/code" '[ "$(agentcfg Documents/code/a user.email)" = coder@kanto.internal ] && [ "$(gitcfg Documents/code/a email)" = me2@example.org ]'
+check "agent: none outside its dirs" '[ -z "$(agentcfg elsewhere user.email)" ]'
+check "agent: human work dir closed" '[ -z "$(agentcfg Documents/code/work/a user.email)" ] && [ "$(gitcfg Documents/code/work/a email)" = jane@corp.example ]'
+check "agent: commit refused outside" '! run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/elsewhere" commit --allow-empty -qm x'
+printf 'GIT_WORK_AGENT_NAME=corp-bot\nGIT_WORK_AGENT_EMAIL=bot@corp.example\nGIT_WORK_AGENT_SIGNINGKEY="~/.ssh/bot"\n' > "$T/agent.conf"
+mkdir -p "$H/.ssh" && ssh-keygen -q -t ed25519 -N "" -C bot -f "$H/.ssh/bot"
+boot -f --git-work-agent '~/Documents/code/work' --defaults "$T/agent.conf" > /dev/null 2>&1
+check "agent: work agent in work"    '[ "$(agentcfg Documents/code/work/a user.email)" = bot@corp.example ] && [ "$(gitcfg Documents/code/work/a email)" = jane@corp.example ]'
+check "agent: SSH key, not inherited" '[ "$(agentcfg Documents/code/work/a gpg.format)" = ssh ] && [ "$(agentcfg Documents/code/a gpg.format)" = openpgp ]'
+check "agent: signs only with a key"  '[ "$(agentcfg Documents/code/work/a commit.gpgsign)" = true ] && [ "$(agentcfg Documents/code/a commit.gpgsign)" = false ]'
+check "agent: signed commit verifies" 'run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/Documents/code/work/a" commit -q --allow-empty -m signed && run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/Documents/code/work/a" verify-commit HEAD'
+boot -f --no-git-work '--no-git-work-agent=~/Documents/code/work2' > /dev/null 2>&1
+check "agent: off agent dir closed"  '[ -z "$(agentcfg Documents/code/work2/a user.email)" ] && [ "$(agentcfg Documents/code/b user.email)" = coder@kanto.internal ]'
 
 # --- agent cleanup ---
 boot -f --with agents > /dev/null 2>&1

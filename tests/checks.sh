@@ -21,6 +21,7 @@ H=/home/tester
 
 # --- bootstrap ---
 check "help lists features"        bash -c "asuser 'dotfiles/bootstrap.sh --help' | grep -q agents"
+check "help lists identities"      bash -c "asuser 'dotfiles/bootstrap.sh --help' | grep -q work-agent"
 check "unknown feature rejected"   bash -c "! asuser 'dotfiles/bootstrap.sh -f --with nope'"
 check "dry run changes nothing"    bash -c "asuser 'dotfiles/bootstrap.sh -n --all' | grep -q 'Enabled features: gpg sops agents' && [ ! -e $H/.features ] && [ ! -e $H/.aliases ]"
 check "worktree .git not copied"   bash -c "printf 'gitdir: /nowhere\\n' > $H/dotfiles/.git && ! asuser 'dotfiles/bootstrap.sh -n --none' | grep -qx '\\.git'; r=\$?; rm $H/dotfiles/.git; exit \$r"
@@ -88,6 +89,25 @@ check "git: personal unchanged"      bash -c "[ \"\$(gitemail code/p email)\" = 
 check "git: --force keeps both"      bash -c "asuser 'dotfiles/bootstrap.sh -f' >/dev/null 2>&1 && [ \"\$(gitemail code/work/w email)\" = jane@corp.example ] && [ \"\$(gitemail code/p email)\" = brutal@ghostmail.xyz ]"
 check "git: --no-git-personal"       bash -c "asuser 'dotfiles/bootstrap.sh -f --no-git-personal' >/dev/null 2>&1 && [ -z \"\$(gitemail code/p email)\" ] && [ \"\$(gitemail code/work/w email)\" = jane@corp.example ]"
 check "git: interactive answers"     bash -c "printf 'y\nn\nn\nn\ny\n~/src/\nMe Two\nme2@example.org\n-\nn\n' > /tmp/in; su - tester -c 'dotfiles/bootstrap.sh' < /tmp/in >/dev/null 2>&1 && [ \"\$(gitemail src/r email)\" = me2@example.org ] && [ -z \"\$(gitemail code/work/w2 email)\" ]"
+check "git: commit needs identity"   bash -c "! asuser 'cd elsewhere && git commit --allow-empty -qm x' >/dev/null 2>&1"
+check "git: whoami without identity" bash -c "asuser 'cd elsewhere && git whoami' | grep -q '^no identity'"
+
+# --- coding-agent identities (defaults.conf: personal-agent under ~/Documents/code/) ---
+agentcfg() { asuser "mkdir -p $1 && git -C $1 init -q && GIT_CONFIG_GLOBAL=\$HOME/.gitconfig-agent git -C $1 config $2"; }; export -f agentcfg
+asuser 'dotfiles/bootstrap.sh -f --git-personal ~/Documents/code --git-work ~/Documents/code/work --defaults /tmp/work.conf' >/dev/null 2>&1
+check "agent: identity under ~/Documents/code" bash -c "[ \"\$(agentcfg Documents/code/a user.email)\" = coder@kanto.internal ] && [ \"\$(gitemail Documents/code/a email)\" = me2@example.org ]"
+check "agent: none outside its dirs" bash -c "[ -z \"\$(agentcfg elsewhere user.email)\" ]"
+check "agent: human work dir closed" bash -c "[ -z \"\$(agentcfg Documents/code/work/a user.email)\" ] && [ \"\$(gitemail Documents/code/work/a email)\" = jane@corp.example ]"
+check "agent: commit refused outside" bash -c "! asuser 'cd elsewhere && GIT_CONFIG_GLOBAL=\$HOME/.gitconfig-agent git commit --allow-empty -qm x' >/dev/null 2>&1"
+printf 'GIT_WORK_AGENT_NAME=corp-bot\nGIT_WORK_AGENT_EMAIL=bot@corp.example\nGIT_WORK_AGENT_SIGNINGKEY="~/.ssh/bot"\n' > /tmp/agent.conf; chmod 644 /tmp/agent.conf
+asuser 'mkdir -p ~/.ssh && echo "ssh-ed25519 AAAAfake bot" > ~/.ssh/bot.pub'
+check "agent: --git-work-agent"      bash -c "asuser 'dotfiles/bootstrap.sh -f --git-work-agent ~/Documents/code/work --defaults /tmp/agent.conf' >/dev/null 2>&1"
+check "agent: work agent in work"    bash -c "[ \"\$(agentcfg Documents/code/work/a user.email)\" = bot@corp.example ] && [ \"\$(gitemail Documents/code/work/a email)\" = jane@corp.example ]"
+check "agent: SSH key, not inherited" bash -c "[ \"\$(agentcfg Documents/code/work/a gpg.format)\" = ssh ] && [ \"\$(agentcfg Documents/code/a gpg.format)\" = openpgp ]"
+check "agent: signs only with a key"  bash -c "[ \"\$(agentcfg Documents/code/work/a commit.gpgsign)\" = true ] && [ \"\$(agentcfg Documents/code/a commit.gpgsign)\" = false ] && [ \"\$(agentcfg Documents/code/work/a user.signingkey)\" = $H/.ssh/bot ]"
+check "agent: allowed signers"       grep -qx 'bot@corp.example namespaces="git" ssh-ed25519 AAAAfake' $H/.gitconfig-allowed-signers
+check "agent: off agent dir closed"  bash -c "asuser 'dotfiles/bootstrap.sh -f --no-git-work --no-git-work-agent=~/Documents/code/work2' >/dev/null 2>&1 && [ -z \"\$(agentcfg Documents/code/work2/a user.email)\" ] && [ \"\$(agentcfg Documents/code/b user.email)\" = coder@kanto.internal ]"
+check "git: unknown identity flag"   bash -c "! asuser 'dotfiles/bootstrap.sh -n --git-nope ~/x' >/dev/null 2>&1"
 
 # --- agent cleanup ---
 asuser 'dotfiles/bootstrap.sh -f --with agents' >/dev/null 2>&1

@@ -3,6 +3,8 @@
   tags = tag -l
   branches = branch -a
   remotes = remote -v
+  # Who commits here, which file set the email, and which global config is in use
+  whoami = "!f() { if id=$(git var GIT_AUTHOR_IDENT 2>/dev/null); then echo \"${id% * *}\"; git config --show-origin --get user.email; else echo 'no identity: commits here are refused'; fi; echo \"global config: ${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}\"; }; f"
   # Pretty log output
   hist = log --graph --pretty=format:'%Cred%h%Creset %s%C(yellow)%d%Creset %Cgreen(%cr)%Creset [%an]' --abbrev-commit --date=relative
 [color]
@@ -24,6 +26,10 @@
   untracked = cyan
 [gpg]
   program = gpg
+[user]
+  # Refuse to commit without a configured identity instead of guessing one
+  # from the user and host names
+  useConfigOnly = true
 
 # Per-directory identities (includeIf blocks), written by bootstrap.sh
 [include]
