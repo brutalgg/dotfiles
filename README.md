@@ -146,6 +146,45 @@ skips the question). Config, auth, skills and plugins are kept.
 `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` are honored. Quit
 the agent before cleaning it.
 
+## Gitea MCP for Codex
+
+To connect Codex to Gitea, install the Gitea MCP server as
+`gitea-mcp-server` or `gitea-mcp`. Bootstrap copies the launcher to
+`~/.local/bin/codex-gitea-launcher`. Only the MCP server startup reads
+the credential. Each new server process may prompt if the store is locked
+or requires approval.
+
+Store a Gitea personal access token under the service `gitea-mcp` and
+account `coder`. For a different account, use its name in the store and set
+`GITEA_MCP_ACCOUNT` in the environment table below.
+
+- On macOS, use Keychain Access to create a password item in your login
+  keychain with that service name, account and token.
+- On Linux, install `secret-tool` and run the following in a session with
+  an unlocked Secret Service provider. Enter the token at the prompt.
+
+```sh
+secret-tool store --label="Gitea MCP" service gitea-mcp account coder
+```
+
+Remove any shell startup commands that export `GITEA_ACCESS_TOKEN`.
+In `~/.codex/config.toml`, replace the Gitea server entry and its
+`env_vars` setting with the following, using your own trusted Gitea URL.
+
+```toml
+[mcp_servers.gitea]
+command = "/bin/sh"
+args = ["-c", 'exec "$HOME/.local/bin/codex-gitea-launcher"']
+
+[mcp_servers.gitea.env]
+GITEA_HOST = "https://gitea.example.org"
+```
+
+Open a new terminal and check that it starts without a Gitea prompt.
+Fully restart Codex and ask it to call Gitea's `get_me` tool. Confirm it
+returns the expected account. If the credential is missing or empty, the
+launcher exits before starting the server.
+
 ## `~/.extra` — everything else
 Sourced *last* by both bash and zsh. Use it for aliases, exports, and
 settings you don't want to commit (work tooling, secrets, one-off hosts):
