@@ -3,6 +3,8 @@
   tags = tag -l
   branches = branch -a
   remotes = remote -v
+  # Who commits here, and which config file set the email
+  whoami = "!git var GIT_AUTHOR_IDENT | sed 's/ [0-9]* [-+][0-9]*$//'; git config --show-origin --get user.email"
   # Pretty log output
   hist = log --graph --pretty=format:'%Cred%h%Creset %s%C(yellow)%d%Creset %Cgreen(%cr)%Creset [%an]' --abbrev-commit --date=relative
 [color]
@@ -24,6 +26,10 @@
   untracked = cyan
 [gpg]
   program = gpg
+[user]
+  # Refuse to commit without a configured identity instead of guessing one
+  # from the user and host names
+  useConfigOnly = true
 
 # Per-directory identities (includeIf blocks), written by bootstrap.sh
 [include]

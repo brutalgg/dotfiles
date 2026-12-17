@@ -49,8 +49,8 @@ Run `./bootstrap.sh --help` for all options; the common ones:
 | `-n`, `--dry-run` | Preview which files would be overwritten; change nothing |
 | `-w`, `--with gpg,sops` | Enable exactly these features (`gpg`, `sops`, `agents`), without asking |
 | `--all` / `--none` | Enable / disable every feature, without asking |
-| `--git-personal DIR`, `--git-work DIR` | Use that identity for repos under `DIR`, without asking |
-| `--no-git-personal`, `--no-git-work` | Don't set up that identity |
+| `--git-ID DIR` | Use [git identity](#git-identities) `ID` (`personal`, `work`, `personal-agent`, `work-agent`) for repos under `DIR`, without asking |
+| `--no-git-ID` | Don't set up that identity |
 | `--defaults FILE` | Default answers, layered over `defaults.conf` |
 
 Unattended install with GnuPG only:
@@ -74,8 +74,8 @@ EOF
 ## `defaults.conf` — default answers
 `defaults.conf` holds the default answer for every question bootstrap asks:
 which features are on, and each git identity's directory, name, email and
-signing key. It ships with this repo's owner's values (personal identity
-under `~/code/`, work identity off). Edit it in a fork, or keep overrides in
+signing key. It ships with this repo's owner's values (personal and
+personal-agent identities under `~/code/`, work identities off). Edit it in a fork, or keep overrides in
 another file and pass `--defaults FILE`; that file only needs the lines it
 changes. Settings already on a machine (`~/.features`, `~/.gitconfig-*`)
 take precedence, so a re-run keeps them.
@@ -92,6 +92,9 @@ agent:
 
 Turning a feature off stops it from loading and stops syncing its files; it
 does not delete files already in `$HOME` (such as `~/.gnupg`).
+
+A `[user]` block added to `~/.gitconfig` by hand is overwritten on the next
+run; use the [git identities](#git-identities) instead.
 
 The identity in an old `~/.gitconfig-user` becomes the personal identity's
 default answers. Afterwards that file and any old `~/.gitconfig-work`
@@ -238,9 +241,61 @@ directory you choose:
 The work identity wins when its directory is inside the personal one (for
 example `~/code/work/` inside `~/code/`). An identity without a signing key
 gets its email as `user.signingkey`, which GnuPG uses to pick the key, so
-work commits never inherit the personal key. Re-run bootstrap to change an
-identity. Hand edits to `~/.gitconfig-personal` or `~/.gitconfig-work` are
-kept, because bootstrap reads them back as the defaults.
+work commits never inherit the personal key. A signing key that is a path
+(`~/.ssh/id_ed25519.pub`) or a literal `ssh-…` key selects SSH signing
+(`gpg.format = ssh`); anything else uses GnuPG. Re-run bootstrap to change an
+identity. Hand edits to the `~/.gitconfig-<ID>` files are kept, because
+bootstrap reads them back as the defaults.
+
+`.gitconfig` sets `user.useConfigOnly`, so git refuses to commit in a repo
+that no identity covers instead of inventing an address from your user and
+host names. Run `git whoami` in a repo to see who would commit there and
+which file set the email.
+
+### Coding-agent identities
+Coding agents commit under their own identities, `personal-agent` and
+`work-agent`, each with its own directory, name, email and signing key. They
+apply only to processes whose global git config is `~/.gitconfig-agent`,
+which bootstrap writes:
+
+| File | Contents |
+| --- | --- |
+| `~/.gitconfig-agent` | includes `~/.gitconfig`, clears its identity, then includes `~/.gitconfig-agent-identities` |
+| `~/.gitconfig-agent-identities` | `includeIf` blocks for the agent identities, and for each human identity's directory, `~/.gitconfig-no-agent` |
+| `~/.gitconfig-personal-agent`, `~/.gitconfig-work-agent` | `user.name`, `user.email`, `user.signingkey`, `gpg.format` |
+
+Agents therefore never commit as you. In a repo outside every agent
+identity's directory, git refuses to commit. A human identity's directory is
+closed to agents unless the agent identity of the same kind covers it: with
+`personal-agent` under `~/code/` and `work-agent` off, agents can't commit
+under `~/code/work/`. A repo's own `user.*` settings (`git config --local`)
+still apply to everyone.
+
+Point each agent at the agent config with `GIT_CONFIG_GLOBAL` (git 2.32 or
+later). Use an absolute path; neither client expands `~`.
+
+```jsonc
+// Claude Code: ~/.claude/settings.json
+{ "env": { "GIT_CONFIG_GLOBAL": "/home/you/.gitconfig-agent" } }
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[shell_environment_policy]
+set = { GIT_CONFIG_GLOBAL = "/home/you/.gitconfig-agent" }
+```
+
+Start other agents with the variable set, for example
+`GIT_CONFIG_GLOBAL=~/.gitconfig-agent opencode`. Then ask the agent to run
+`git whoami` in a repo and check the result.
+
+To give agents their own push credentials, sign in to the forge as the
+agent's account in its credential store (for example the macOS Keychain),
+and use that account for the [Gitea MCP server](#gitea-mcp-for-coding-agents)
+too. To tell agent commits apart on the server, give each agent identity
+its own SSH signing key and register it on the agent's account. Agents run
+as your user, so these settings choose the identity; they don't stop an
+agent from reading your keys.
 
 # Testing
 `tests/checks.sh` installs the dotfiles for a fresh user in a disposable

@@ -12,8 +12,10 @@ features=(
 )
 
 # Git identities, each applied to repos under its own directory. Work comes
-# last so its includeIf wins when its directory is inside the personal one.
-gitIds=(personal work)
+# after personal so its includeIf wins when its directory is inside the
+# personal one. The -agent identities apply only to processes whose global
+# config is ~/.gitconfig-agent (GIT_CONFIG_GLOBAL), such as coding agents.
+gitIds=(personal work personal-agent work-agent)
 
 usage() {
 	cat <<-EOF
@@ -25,11 +27,9 @@ usage() {
 	                       repeatable); skips the feature questions
 	      --all            enable every feature
 	      --none           disable every feature
-	      --git-personal DIR, --git-work DIR
-	                       use that git identity for repos under DIR; skips
-	                       its questions (name/email/key: see --defaults)
-	      --no-git-personal, --no-git-work
-	                       don't set up that git identity
+	      --git-ID DIR     use git identity ID for repos under DIR; skips its
+	                       questions (name/email/key: see --defaults)
+	      --no-git-ID      don't set up git identity ID
 	      --defaults FILE  default answers, layered over ./defaults.conf
 	  -h, --help           show this help
 
@@ -39,6 +39,8 @@ usage() {
 		printf '  %-8s %s\n' "${f%%:*}" "${f#*:}"
 	done
 	cat <<-EOF
+
+	Git identities (ID): ${gitIds[*]}
 
 	Without flags, you are asked about each feature and git identity. Each
 	question defaults to this machine's current setting, else defaults.conf.
@@ -60,7 +62,7 @@ isFeature() {
 # gitVar ID FIELD -> name of the variable holding that setting
 gitVar() {
 	local id
-	id=$(echo "$1" | tr '[:lower:]' '[:upper:]')
+	id=$(echo "$1" | tr '[:lower:]-' '[:upper:]_')
 	case "$2" in
 		on) echo "DOTFILES_GIT_${id}" ;;
 		dir) echo "DOTFILES_GIT_${id}_DIR" ;;
@@ -80,6 +82,14 @@ gitSet() {
 
 gitOn() {
 	[ "$(gitGet "$1" on)" = 1 ]
+}
+
+isGitId() {
+	local id
+	for id in "${gitIds[@]}"; do
+		[ "$id" = "$1" ] && return 0
+	done
+	return 1
 }
 
 tildify() {
@@ -109,17 +119,18 @@ while [ $# -gt 0 ]; do
 		--with=*) with+=("${1#*=}"); selected=1 ;;
 		--all) all=1; selected=1 ;;
 		--none) selected=1 ;;
-		--git-personal|--git-work)
-			[ -n "$2" ] || { usage >&2; exit 1; }
+		--no-git-*)
+			id=${1#--no-git-}
+			isGitId "$id" || { usage >&2; exit 1; }
+			gitSet "$id" flagOn 0
+			gitFlagged+="$id " ;;
+		--git-*)
 			id=${1#--git-}
+			isGitId "$id" && [ -n "${2:-}" ] || { usage >&2; exit 1; }
 			gitSet "$id" flagOn 1
 			gitSet "$id" flagDir "$2"
 			gitFlagged+="$id "
 			shift ;;
-		--no-git-personal|--no-git-work)
-			id=${1#--no-git-}
-			gitSet "$id" flagOn 0
-			gitFlagged+="$id " ;;
 		--defaults)
 			[ -n "$2" ] || { usage >&2; exit 1; }
 			case "$2" in /*) file=$2 ;; *) file=$invokedFrom/$2 ;; esac
@@ -263,16 +274,49 @@ checkGit() {
 	done
 }
 
+# includeIf ID FILE: include ~/.gitconfig-FILE in repos under ID's directory
+includeIf() {
+	local dir
+	dir=$(gitGet "$1" dir)
+	printf '[includeIf "gitdir/i:%s/"]\n\tpath = ~/.gitconfig-%s\n' "${dir%/}" "$2"
+}
+
 writeGit() {
-	local id file dir key
+	local id file key header="# Written by dotfiles bootstrap.sh; re-run it to change identities."
 	{
-		echo "# Written by dotfiles bootstrap.sh; re-run it to change identities."
-		for id in "${gitIds[@]}"; do
-			gitOn "$id" || continue
-			dir=$(gitGet "$id" dir)
-			printf '[includeIf "gitdir/i:%s/"]\n\tpath = ~/.gitconfig-%s\n' "${dir%/}" "$id"
+		echo "$header"
+		for id in personal work; do
+			gitOn "$id" && includeIf "$id" "$id"
 		done
 	} > ~/.gitconfig-identities
+
+	# A human identity's directory is closed to agents unless an agent
+	# identity for the same context reopens it, so an outer agent identity
+	# never applies to a nested work directory.
+	{
+		echo "$header"
+		for id in personal work; do
+			gitOn "$id" && includeIf "$id" no-agent
+			gitOn "$id-agent" && includeIf "$id-agent" "$id-agent"
+		done
+	} > ~/.gitconfig-agent-identities
+
+	printf '%s\n[user]\n\tname =\n\temail =\n\tsigningkey =\n' "$header" > ~/.gitconfig-no-agent
+	cat > ~/.gitconfig-agent <<-EOF
+	$header
+	# Global git config for coding agents: set GIT_CONFIG_GLOBAL to this file.
+	# Shared settings come from ~/.gitconfig; its identity is cleared so agents
+	# commit only as an -agent identity, and nowhere else.
+	[include]
+	  path = ~/.gitconfig
+	[user]
+	  name =
+	  email =
+	  signingkey =
+	  useConfigOnly = true
+	[include]
+	  path = ~/.gitconfig-agent-identities
+	EOF
 
 	for id in "${gitIds[@]}"; do
 		gitOn "$id" || continue
@@ -284,6 +328,11 @@ writeGit() {
 		# can't inherit the outer identity's key
 		key=$(gitGet "$id" signingkey)
 		git config -f "$file" user.signingkey "${key:-$(gitGet "$id" email)}"
+		# Always set, so a nested identity can't inherit the outer format
+		case "$key" in
+			ssh-*|key::*|/*|"~/"*) git config -f "$file" gpg.format ssh ;;
+			*) git config -f "$file" gpg.format openpgp ;;
+		esac
 	done
 }
 

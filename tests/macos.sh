@@ -39,6 +39,7 @@ quiet_start() {
 }
 has() { grep -qx "$1" "$H/.features"; }
 gitcfg() { mkdir -p "$H/$1" && git -C "$H/$1" init -q && run git -C "$H/$1" config "user.$2"; }
+agentcfg() { mkdir -p "$H/$1" && git -C "$H/$1" init -q && run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/$1" config "$2"; }
 mode() { stat -f %Lp "$1"; }
 
 pass=0 fail=0 skip=0 results=()
@@ -142,6 +143,18 @@ boot -f --no-git-personal > /dev/null 2>&1
 check "git: --no-git-personal"       '[ -z "$(gitcfg code/p email)" ] && [ "$(gitcfg code/work/w email)" = jane@corp.example ]'
 iboot 'y\nn\nn\nn\ny\n~/src/\nMe Two\nme2@example.org\n-\nn\n'
 check "git: interactive answers"     '[ "$(gitcfg src/r email)" = me2@example.org ] && [ -z "$(gitcfg code/work/w2 email)" ]'
+check "git: commit needs identity"   '! run git -C "$H/elsewhere" commit --allow-empty -qm x'
+
+# --- coding-agent identities (defaults.conf: personal-agent under ~/code/) ---
+boot -f --git-personal '~/code' --git-work '~/code/work' --defaults "$T/work.conf" > /dev/null 2>&1
+check "agent: identity under ~/code" '[ "$(agentcfg code/a user.email)" = coder@kanto.internal ] && [ "$(gitcfg code/a email)" = me2@example.org ]'
+check "agent: none outside its dirs" '[ -z "$(agentcfg elsewhere user.email)" ]'
+check "agent: human work dir closed" '[ -z "$(agentcfg code/work/a user.email)" ] && [ "$(gitcfg code/work/a email)" = jane@corp.example ]'
+check "agent: commit refused outside" '! run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/elsewhere" commit --allow-empty -qm x'
+printf 'GIT_WORK_AGENT_NAME=corp-bot\nGIT_WORK_AGENT_EMAIL=bot@corp.example\nGIT_WORK_AGENT_SIGNINGKEY="~/.ssh/bot.pub"\n' > "$T/agent.conf"
+boot -f --git-work-agent '~/code/work' --defaults "$T/agent.conf" > /dev/null 2>&1
+check "agent: work agent in work"    '[ "$(agentcfg code/work/a user.email)" = bot@corp.example ] && [ "$(gitcfg code/work/a email)" = jane@corp.example ]'
+check "agent: SSH key, not inherited" '[ "$(agentcfg code/work/a gpg.format)" = ssh ] && [ "$(agentcfg code/a gpg.format)" = openpgp ]'
 
 # --- agent cleanup ---
 boot -f --with agents > /dev/null 2>&1
