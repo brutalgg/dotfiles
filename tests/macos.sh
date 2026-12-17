@@ -144,6 +144,7 @@ check "git: --no-git-personal"       '[ -z "$(gitcfg code/p email)" ] && [ "$(gi
 iboot 'y\nn\nn\nn\ny\n~/src/\nMe Two\nme2@example.org\n-\nn\n'
 check "git: interactive answers"     '[ "$(gitcfg src/r email)" = me2@example.org ] && [ -z "$(gitcfg code/work/w2 email)" ]'
 check "git: commit needs identity"   '! run git -C "$H/elsewhere" commit --allow-empty -qm x'
+check "git: whoami without identity" 'run git -C "$H/elsewhere" whoami | grep -q "^no identity"'
 
 # --- coding-agent identities (defaults.conf: personal-agent under ~/Documents/code/) ---
 boot -f --git-personal '~/Documents/code' --git-work '~/Documents/code/work' --defaults "$T/work.conf" > /dev/null 2>&1

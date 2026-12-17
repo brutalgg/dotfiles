@@ -90,6 +90,7 @@ check "git: --force keeps both"      bash -c "asuser 'dotfiles/bootstrap.sh -f' 
 check "git: --no-git-personal"       bash -c "asuser 'dotfiles/bootstrap.sh -f --no-git-personal' >/dev/null 2>&1 && [ -z \"\$(gitemail code/p email)\" ] && [ \"\$(gitemail code/work/w email)\" = jane@corp.example ]"
 check "git: interactive answers"     bash -c "printf 'y\nn\nn\nn\ny\n~/src/\nMe Two\nme2@example.org\n-\nn\n' > /tmp/in; su - tester -c 'dotfiles/bootstrap.sh' < /tmp/in >/dev/null 2>&1 && [ \"\$(gitemail src/r email)\" = me2@example.org ] && [ -z \"\$(gitemail code/work/w2 email)\" ]"
 check "git: commit needs identity"   bash -c "! asuser 'cd elsewhere && git commit --allow-empty -qm x' >/dev/null 2>&1"
+check "git: whoami without identity" bash -c "asuser 'cd elsewhere && git whoami' | grep -q '^no identity'"
 
 # --- coding-agent identities (defaults.conf: personal-agent under ~/Documents/code/) ---
 agentcfg() { asuser "mkdir -p $1 && git -C $1 init -q && GIT_CONFIG_GLOBAL=\$HOME/.gitconfig-agent git -C $1 config $2"; }; export -f agentcfg
