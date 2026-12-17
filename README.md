@@ -163,9 +163,33 @@ The launcher checks both settings before accessing the credential store.
 
 ### Store the token
 
-On macOS, create a password item in your login keychain with Keychain
-Access. Use `gitea-mcp` as the item name, your account label as the
-account and your Gitea personal access token as the password.
+On macOS, create the item in your login keychain from a terminal. Enter
+the token at the prompt.
+
+```sh
+security add-generic-password -s gitea-mcp -a example-user -l "Gitea MCP" -w
+```
+
+The launcher reads the token with `/usr/bin/security`. An item that
+`security` created opens without a keychain prompt. An item created in
+Keychain Access prompts twice on every server start: once because
+`security` isn't in the item's partition list ("wants to use your
+confidential information"), and once because it isn't in the item's
+access list ("wants to access key"). To fix an existing item, run this in a
+terminal and enter your login keychain password. It removes the first
+prompt; choose **Always Allow** on the second to remove that one too.
+
+```sh
+security set-generic-password-partition-list -S apple-tool:,apple: \
+  -s gitea-mcp -a example-user ~/Library/Keychains/login.keychain-db
+```
+
+Any process running as you can use `security`, so an item it can open
+without a prompt is readable by every agent you run. That is acceptable for
+an agent account's token, which those agents can already use through the
+MCP server. Don't do it for your own credentials. Limit the token's scopes
+to what the agent needs, and revoke it if it ever appears outside the
+keychain.
 
 On Linux, install `secret-tool` and run this command in a session with
 an unlocked Secret Service provider. Enter the token at the prompt.
