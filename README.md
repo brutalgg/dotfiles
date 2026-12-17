@@ -243,8 +243,11 @@ The work identity wins when its directory is inside the personal one (for
 example `~/code/work/` inside `~/code/`). An identity without a signing key
 gets its email as `user.signingkey`, which GnuPG uses to pick the key, so
 work commits never inherit the personal key. A signing key that is a path
-(`~/.ssh/id_ed25519.pub`) or a literal `ssh-…` key selects SSH signing
-(`gpg.format = ssh`); anything else uses GnuPG. Re-run bootstrap to change an
+(`~/.ssh/id_ed25519`) or a literal `ssh-…` key selects SSH signing
+(`gpg.format = ssh`); anything else uses GnuPG. A path to a private key signs
+without an SSH agent; a `.pub` path needs the key loaded in one. Bootstrap
+lists every SSH signing key in `~/.gitconfig-allowed-signers`, so
+`git log --show-signature` and `git verify-commit` check them locally. Re-run bootstrap to change an
 identity. Hand edits to the `~/.gitconfig-<ID>` files are kept, because
 bootstrap reads them back as the defaults.
 
@@ -263,7 +266,7 @@ which bootstrap writes:
 | --- | --- |
 | `~/.gitconfig-agent` | includes `~/.gitconfig`, clears its identity, then includes `~/.gitconfig-agent-identities` |
 | `~/.gitconfig-agent-identities` | `includeIf` blocks for the agent identities, and for each human identity's directory, `~/.gitconfig-no-agent` |
-| `~/.gitconfig-personal-agent`, `~/.gitconfig-work-agent` | `user.name`, `user.email`, `user.signingkey`, `gpg.format` |
+| `~/.gitconfig-personal-agent`, `~/.gitconfig-work-agent` | `user.name`, `user.email`, `user.signingkey`, `gpg.format`, `commit.gpgsign`, `tag.gpgsign` |
 
 Agents therefore never commit as you. In a repo outside every agent
 identity's directory, git refuses to commit. A human identity's directory,
@@ -293,13 +296,24 @@ Start other agents with the variable set, for example
 `GIT_CONFIG_GLOBAL=~/.gitconfig-agent opencode`. Then ask the agent to run
 `git whoami` in a repo and check the result.
 
-To give agents their own push credentials, sign in to the forge as the
-agent's account in its credential store (for example the macOS Keychain),
-and use that account for the [Gitea MCP server](#gitea-mcp-for-coding-agents)
-too. To tell agent commits apart on the server, give each agent identity
-its own SSH signing key and register it on the agent's account. Agents run
-as your user, so these settings choose the identity; they don't stop an
-agent from reading your keys.
+An agent identity with a signing key signs every commit and tag; one
+without a key signs nothing. Human identities never sign by default. To set
+up signing for the personal agent:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C coder@example.org -f ~/.ssh/coder_signing
+git config -f ~/.gitconfig-personal-agent user.signingkey ~/.ssh/coder_signing
+./bootstrap.sh --force     # reads the key back and turns signing on
+```
+
+The key has no passphrase because agents can't answer a prompt. Register
+`~/.ssh/coder_signing.pub` on the agent's forge account; Gitea then marks the
+agent's commits as verified. To give agents their own push credentials,
+sign in to the forge as the agent's account in its credential store (for
+example the macOS Keychain), and use that account for the
+[Gitea MCP server](#gitea-mcp-for-coding-agents) too. Agents run as your
+user, so these settings choose the identity; they don't stop an agent from
+reading your keys.
 
 # Testing
 `tests/checks.sh` installs the dotfiles for a fresh user in a disposable

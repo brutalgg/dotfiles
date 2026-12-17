@@ -294,7 +294,7 @@ includeIf() {
 }
 
 writeGit() {
-	local id file key header="# Written by dotfiles bootstrap.sh; re-run it to change identities."
+	local id file key sign header="# Written by dotfiles bootstrap.sh; re-run it to change identities."
 	{
 		echo "$header"
 		for id in personal work; do
@@ -343,14 +343,56 @@ writeGit() {
 		git config -f "$file" user.email "$(gitGet "$id" email)"
 		# Without a key, select by email (GnuPG's default) so a nested identity
 		# can't inherit the outer identity's key
-		key=$(gitGet "$id" signingkey)
+		key=$(untildify "$(gitGet "$id" signingkey)")
 		git config -f "$file" user.signingkey "${key:-$(gitGet "$id" email)}"
-		# Always set, so a nested identity can't inherit the outer format
-		case "$key" in
-			ssh-*|key::*|/*|"~/"*) git config -f "$file" gpg.format ssh ;;
-			*) git config -f "$file" gpg.format openpgp ;;
+		# Always set, so a nested identity can't inherit the outer settings
+		if isSshKey "$key"; then
+			git config -f "$file" gpg.format ssh
+			git config -f "$file" gpg.ssh.allowedSignersFile "$HOME/.gitconfig-allowed-signers"
+		else
+			git config -f "$file" gpg.format openpgp
+		fi
+		# Agents can't answer a passphrase prompt, so only they sign by default
+		case "$id" in
+			*-agent)
+				sign=false
+				[ -n "$key" ] && sign=true
+				git config -f "$file" commit.gpgsign "$sign"
+				git config -f "$file" tag.gpgsign "$sign" ;;
 		esac
 	done
+
+	writeAllowedSigners
+}
+
+isSshKey() {
+	case "$1" in ssh-*|key::*|/*|"~/"*) return 0 ;; esac
+	return 1
+}
+
+# ~/.gitconfig-allowed-signers lets git verify SSH signatures locally
+# (git log --show-signature, git verify-commit)
+writeAllowedSigners() {
+	local id key pub
+	{
+		echo "# Written by dotfiles bootstrap.sh from the identities' SSH signing keys."
+		for id in "${gitIds[@]}"; do
+			gitOn "$id" || continue
+			key=$(untildify "$(gitGet "$id" signingkey)")
+			isSshKey "$key" || continue
+			case "$key" in
+				key::*) pub=${key#key::} ;;
+				/*.pub) pub=$(cat "$key" 2>/dev/null) ;;
+				/*) pub=$(cat "$key.pub" 2>/dev/null) ;;
+				*) pub=$key ;;
+			esac
+			if [ -z "$pub" ]; then
+				echo "warning: no public key for $id signing key $key; its signatures won't verify locally" >&2
+				continue
+			fi
+			printf '%s namespaces="git" %s\n' "$(gitGet "$id" email)" "$(echo "$pub" | awk '{print $1, $2}')"
+		done
+	} > ~/.gitconfig-allowed-signers
 }
 
 writeFeatures() {

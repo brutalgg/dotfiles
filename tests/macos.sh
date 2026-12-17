@@ -152,10 +152,13 @@ check "agent: identity under ~/Documents/code" '[ "$(agentcfg Documents/code/a u
 check "agent: none outside its dirs" '[ -z "$(agentcfg elsewhere user.email)" ]'
 check "agent: human work dir closed" '[ -z "$(agentcfg Documents/code/work/a user.email)" ] && [ "$(gitcfg Documents/code/work/a email)" = jane@corp.example ]'
 check "agent: commit refused outside" '! run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/elsewhere" commit --allow-empty -qm x'
-printf 'GIT_WORK_AGENT_NAME=corp-bot\nGIT_WORK_AGENT_EMAIL=bot@corp.example\nGIT_WORK_AGENT_SIGNINGKEY="~/.ssh/bot.pub"\n' > "$T/agent.conf"
+printf 'GIT_WORK_AGENT_NAME=corp-bot\nGIT_WORK_AGENT_EMAIL=bot@corp.example\nGIT_WORK_AGENT_SIGNINGKEY="~/.ssh/bot"\n' > "$T/agent.conf"
+mkdir -p "$H/.ssh" && ssh-keygen -q -t ed25519 -N "" -C bot -f "$H/.ssh/bot"
 boot -f --git-work-agent '~/Documents/code/work' --defaults "$T/agent.conf" > /dev/null 2>&1
 check "agent: work agent in work"    '[ "$(agentcfg Documents/code/work/a user.email)" = bot@corp.example ] && [ "$(gitcfg Documents/code/work/a email)" = jane@corp.example ]'
 check "agent: SSH key, not inherited" '[ "$(agentcfg Documents/code/work/a gpg.format)" = ssh ] && [ "$(agentcfg Documents/code/a gpg.format)" = openpgp ]'
+check "agent: signs only with a key"  '[ "$(agentcfg Documents/code/work/a commit.gpgsign)" = true ] && [ "$(agentcfg Documents/code/a commit.gpgsign)" = false ]'
+check "agent: signed commit verifies" 'run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/Documents/code/work/a" commit -q --allow-empty -m signed && run env GIT_CONFIG_GLOBAL="$H/.gitconfig-agent" git -C "$H/Documents/code/work/a" verify-commit HEAD'
 boot -f --no-git-work '--no-git-work-agent=~/Documents/code/work2' > /dev/null 2>&1
 check "agent: off agent dir closed"  '[ -z "$(agentcfg Documents/code/work2/a user.email)" ] && [ "$(agentcfg Documents/code/b user.email)" = coder@kanto.internal ]'
 
