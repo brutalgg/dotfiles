@@ -319,7 +319,7 @@ showFeatures() {
 }
 
 excludes() {
-	echo --exclude=.git/ --exclude=.gitignore --exclude=.DS_Store \
+	echo --exclude=.git --exclude=.gitignore --exclude=.DS_Store \
 		--exclude=bootstrap.sh --exclude=README.md --exclude=tests/ \
 		--exclude=.gitea/ --exclude=defaults.conf
 	isOn gpg || echo --exclude=.gnupg/
