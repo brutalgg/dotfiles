@@ -62,7 +62,7 @@ check "dry run writes nothing"       'boot -n --all | grep -q "Enabled features:
 # CI runners use umask 000; the install must still work under it
 run /bin/bash -c "umask 000; exec /bin/bash '$T/dotfiles/bootstrap.sh' -f --none" > "$T/b1.log" 2>&1
 check "--force --none installs"      '[ -f "$H/.aliases" ] && [ -f "$H/.zshrc" ] && [ -f "$H/.bashrc" ] || cat "$T/b1.log"'
-check "Gitea MCP credential lookup" 'sh "$T/dotfiles/tests/gitea-mcp.sh" "$H/.local/bin/codex-gitea-launcher"'
+check "Gitea MCP credential lookup" 'sh "$T/dotfiles/tests/gitea-mcp.sh" "$H/.local/bin/gitea-mcp-launcher"'
 check "--none: no ~/.gnupg"          '[ ! -e "$H/.gnupg" ]'
 check "repo-only files not copied"   'for f in tests .gitea defaults.conf README.md bootstrap.sh; do [ ! -e "$H/$f" ] || { echo "$f"; exit 1; }; done'
 check "~/.zsh/pure not world-writable" '[ "$(mode "$H/.zsh/pure")" = 755 ] || { mode "$H/.zsh/pure"; false; }'

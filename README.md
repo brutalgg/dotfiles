@@ -146,44 +146,74 @@ skips the question). Config, auth, skills and plugins are kept.
 `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` are honored. Quit
 the agent before cleaning it.
 
-## Gitea MCP for Codex
+## Gitea MCP for coding agents
 
-To connect Codex to Gitea, install the Gitea MCP server as
-`gitea-mcp-server` or `gitea-mcp`. Bootstrap copies the launcher to
-`~/.local/bin/codex-gitea-launcher`. Only the MCP server startup reads
-the credential. Each new server process may prompt if the store is locked
-or requires approval.
+Use `~/.local/bin/gitea-mcp-launcher` with any client that starts a local
+Model Context Protocol (MCP) server over standard input and output (stdio).
+Bootstrap installs the launcher. Install `gitea-mcp-server` or `gitea-mcp`
+separately and remove any shell startup commands that export
+`GITEA_ACCESS_TOKEN`. The launcher reads the token only when a server
+starts. Your credential store may prompt for approval at that point.
 
-Store a Gitea personal access token under the service `gitea-mcp` and
-account `coder`. For a different account, use its name in the store and set
-`GITEA_MCP_ACCOUNT` in the environment table below.
+Set both `GITEA_HOST` and `GITEA_MCP_ACCOUNT` in each client's server
+environment. Replace `https://gitea.example.org` with your trusted server
+URL and `example-user` with the account name in your credential store.
+Use a distinct account label for each server if you use multiple hosts.
+The launcher checks both settings before accessing the credential store.
 
-- On macOS, use Keychain Access to create a password item in your login
-  keychain with that service name, account and token.
-- On Linux, install `secret-tool` and run the following in a session with
-  an unlocked Secret Service provider. Enter the token at the prompt.
+### Store the token
+
+On macOS, create a password item in your login keychain with Keychain
+Access. Use `gitea-mcp` as the item name, your account label as the
+account and your Gitea personal access token as the password.
+
+On Linux, install `secret-tool` and run this command in a session with
+an unlocked Secret Service provider. Enter the token at the prompt.
 
 ```sh
-secret-tool store --label="Gitea MCP" service gitea-mcp account coder
+secret-tool store --label="Gitea MCP" service gitea-mcp account example-user
 ```
 
-Remove any shell startup commands that export `GITEA_ACCESS_TOKEN`.
-In `~/.codex/config.toml`, replace the Gitea server entry and its
-`env_vars` setting with the following, using your own trusted Gitea URL.
+### Connect your agent
+
+For Codex, replace the Gitea entry and its `env_vars` setting in
+`~/.codex/config.toml` with the following configuration.
 
 ```toml
 [mcp_servers.gitea]
 command = "/bin/sh"
-args = ["-c", 'exec "$HOME/.local/bin/codex-gitea-launcher"']
+args = ["-c", 'exec "$HOME/.local/bin/gitea-mcp-launcher"']
 
 [mcp_servers.gitea.env]
 GITEA_HOST = "https://gitea.example.org"
+GITEA_MCP_ACCOUNT = "example-user"
 ```
 
-Open a new terminal and check that it starts without a Gitea prompt.
-Fully restart Codex and ask it to call Gitea's `get_me` tool. Confirm it
-returns the expected account. If the credential is missing or empty, the
-launcher exits before starting the server.
+For [Claude Code](https://code.claude.com/docs/en/mcp),
+[OpenCode](https://opencode.ai/docs/mcp-servers/) or
+[Pi](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/mcp.md),
+run the command for your client.
+
+```sh
+# Claude Code
+claude mcp add --scope user --env GITEA_HOST=https://gitea.example.org GITEA_MCP_ACCOUNT=example-user \
+  --transport stdio gitea -- "$HOME/.local/bin/gitea-mcp-launcher"
+
+# OpenCode
+opencode mcp add gitea --global --env GITEA_HOST=https://gitea.example.org \
+  --env GITEA_MCP_ACCOUNT=example-user -- "$HOME/.local/bin/gitea-mcp-launcher"
+
+# Pi
+pi mcp add gitea --env GITEA_HOST=https://gitea.example.org \
+  --env GITEA_MCP_ACCOUNT=example-user -- "$HOME/.local/bin/gitea-mcp-launcher"
+```
+
+For other stdio clients, use the absolute path to the launcher as the
+command with no arguments and the same two environment variables.
+
+Open a fresh terminal and check that it starts without a Gitea prompt.
+Restart the client and ask it to call Gitea's `get_me` tool. Confirm it
+returns the expected account.
 
 ## `~/.extra` — everything else
 Sourced *last* by both bash and zsh. Use it for aliases, exports, and
