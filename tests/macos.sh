@@ -155,6 +155,8 @@ printf 'GIT_WORK_AGENT_NAME=corp-bot\nGIT_WORK_AGENT_EMAIL=bot@corp.example\nGIT
 boot -f --git-work-agent '~/code/work' --defaults "$T/agent.conf" > /dev/null 2>&1
 check "agent: work agent in work"    '[ "$(agentcfg code/work/a user.email)" = bot@corp.example ] && [ "$(gitcfg code/work/a email)" = jane@corp.example ]'
 check "agent: SSH key, not inherited" '[ "$(agentcfg code/work/a gpg.format)" = ssh ] && [ "$(agentcfg code/a gpg.format)" = openpgp ]'
+boot -f --no-git-work '--no-git-work-agent=~/code/work2' > /dev/null 2>&1
+check "agent: off agent dir closed"  '[ -z "$(agentcfg code/work2/a user.email)" ] && [ "$(agentcfg code/b user.email)" = coder@kanto.internal ]'
 
 # --- agent cleanup ---
 boot -f --with agents > /dev/null 2>&1

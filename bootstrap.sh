@@ -29,7 +29,9 @@ usage() {
 	      --none           disable every feature
 	      --git-ID DIR     use git identity ID for repos under DIR; skips its
 	                       questions (name/email/key: see --defaults)
-	      --no-git-ID      don't set up git identity ID
+	      --no-git-ID[=DIR]
+	                       don't set up git identity ID; for an -agent
+	                       identity, DIR stays closed to agents
 	      --defaults FILE  default answers, layered over ./defaults.conf
 	  -h, --help           show this help
 
@@ -119,6 +121,13 @@ while [ $# -gt 0 ]; do
 		--with=*) with+=("${1#*=}"); selected=1 ;;
 		--all) all=1; selected=1 ;;
 		--none) selected=1 ;;
+		--no-git-*=*)
+			id=${1%%=*}
+			id=${id#--no-git-}
+			isGitId "$id" || { usage >&2; exit 1; }
+			gitSet "$id" flagOn 0
+			gitSet "$id" flagDir "${1#*=}"
+			gitFlagged+="$id " ;;
 		--no-git-*)
 			id=${1#--no-git-}
 			isGitId "$id" || { usage >&2; exit 1; }
@@ -255,7 +264,10 @@ askGit() {
 	for id in "${gitIds[@]}"; do
 		case "$gitFlagged" in *" $id "*) continue ;; esac
 		gitSet "$id" on "$(askYesNo "  ${id}: use a ${id} git identity?" "$(gitOn "$id" && echo 1 || echo 0)")"
-		gitOn "$id" || continue
+		if ! gitOn "$id"; then
+			case "$id" in *-agent) askValue "$id" dir "keep agents out of repos under (- for none)" 0 ;; esac
+			continue
+		fi
 		askValue "$id" dir "for repos under" 1
 		askValue "$id" name "name" 1
 		askValue "$id" email "email" 1
@@ -290,14 +302,19 @@ writeGit() {
 		done
 	} > ~/.gitconfig-identities
 
-	# A human identity's directory is closed to agents unless an agent
-	# identity for the same context reopens it, so an outer agent identity
-	# never applies to a nested work directory.
+	# A human identity's directory, and an agent identity's directory while
+	# it is off, are closed to agents unless an agent identity of the same
+	# kind reopens them, so an outer agent identity never applies to a
+	# nested work directory.
 	{
 		echo "$header"
 		for id in personal work; do
 			gitOn "$id" && includeIf "$id" no-agent
-			gitOn "$id-agent" && includeIf "$id-agent" "$id-agent"
+			if gitOn "$id-agent"; then
+				includeIf "$id-agent" "$id-agent"
+			elif [ -n "$(gitGet "$id-agent" dir)" ]; then
+				includeIf "$id-agent" no-agent
+			fi
 		done
 	} > ~/.gitconfig-agent-identities
 
@@ -357,7 +374,11 @@ showFeatures() {
 	done
 	echo "Enabled features: ${on[*]:-none}"
 	for id in "${gitIds[@]}"; do
-		gitOn "$id" && ids+=("$id: $(gitGet "$id" email) under $(tildify "$(gitGet "$id" dir)")")
+		if gitOn "$id"; then
+			ids+=("$id: $(gitGet "$id" email) under $(tildify "$(gitGet "$id" dir)")")
+		elif [ "${id%-agent}" != "$id" ] && [ -n "$(gitGet "$id" dir)" ]; then
+			ids+=("$id: off; agents can't commit under $(tildify "$(gitGet "$id" dir)")")
+		fi
 	done
 	if [ ${#ids[@]} -eq 0 ]; then
 		echo "Git identities: none"

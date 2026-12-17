@@ -102,6 +102,7 @@ printf 'GIT_WORK_AGENT_NAME=corp-bot\nGIT_WORK_AGENT_EMAIL=bot@corp.example\nGIT
 check "agent: --git-work-agent"      bash -c "asuser 'dotfiles/bootstrap.sh -f --git-work-agent ~/code/work --defaults /tmp/agent.conf' >/dev/null 2>&1"
 check "agent: work agent in work"    bash -c "[ \"\$(agentcfg code/work/a user.email)\" = bot@corp.example ] && [ \"\$(gitemail code/work/a email)\" = jane@corp.example ]"
 check "agent: SSH key, not inherited" bash -c "[ \"\$(agentcfg code/work/a gpg.format)\" = ssh ] && [ \"\$(agentcfg code/a gpg.format)\" = openpgp ]"
+check "agent: off agent dir closed"  bash -c "asuser 'dotfiles/bootstrap.sh -f --no-git-work --no-git-work-agent=~/code/work2' >/dev/null 2>&1 && [ -z \"\$(agentcfg code/work2/a user.email)\" ] && [ \"\$(agentcfg code/b user.email)\" = coder@kanto.internal ]"
 check "git: unknown identity flag"   bash -c "! asuser 'dotfiles/bootstrap.sh -n --git-nope ~/x' >/dev/null 2>&1"
 
 # --- agent cleanup ---

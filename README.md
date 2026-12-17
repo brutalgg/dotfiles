@@ -50,7 +50,7 @@ Run `./bootstrap.sh --help` for all options; the common ones:
 | `-w`, `--with gpg,sops` | Enable exactly these features (`gpg`, `sops`, `agents`), without asking |
 | `--all` / `--none` | Enable / disable every feature, without asking |
 | `--git-ID DIR` | Use [git identity](#git-identities) `ID` (`personal`, `work`, `personal-agent`, `work-agent`) for repos under `DIR`, without asking |
-| `--no-git-ID` | Don't set up that identity |
+| `--no-git-ID`, `--no-git-ID=DIR` | Don't set up that identity; for an agent identity, keep agents out of `DIR` |
 | `--defaults FILE` | Default answers, layered over `defaults.conf` |
 
 Unattended install with GnuPG only:
@@ -265,10 +265,13 @@ which bootstrap writes:
 | `~/.gitconfig-personal-agent`, `~/.gitconfig-work-agent` | `user.name`, `user.email`, `user.signingkey`, `gpg.format` |
 
 Agents therefore never commit as you. In a repo outside every agent
-identity's directory, git refuses to commit. A human identity's directory is
-closed to agents unless the agent identity of the same kind covers it: with
-`personal-agent` under `~/code/` and `work-agent` off, agents can't commit
-under `~/code/work/`. A repo's own `user.*` settings (`git config --local`)
+identity's directory, git refuses to commit. A human identity's directory,
+and an agent identity's directory while that identity is off, are closed to
+agents unless the agent identity of the same kind covers them. With
+`personal-agent` under `~/code/` and `work-agent` off with its directory
+`~/code/work/`, agents can't commit under `~/code/work/`, with or without a
+human work identity. Set that directory without turning the identity on with
+`--no-git-work-agent=~/code/work`. A repo's own `user.*` settings (`git config --local`)
 still apply to everyone.
 
 Point each agent at the agent config with `GIT_CONFIG_GLOBAL` (git 2.32 or
