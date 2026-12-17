@@ -252,7 +252,7 @@ bootstrap. Put this machine's git settings in `~/.gitconfig-local` instead.
 the identity files override it, and agents ignore its `user.*` settings.
 
 ```bash
-git lfs install --file ~/.gitconfig-local
+git lfs install --skip-repo --file ~/.gitconfig-local
 git config -f ~/.gitconfig-local --add safe.directory /work
 ```
 
